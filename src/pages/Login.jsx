@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './Login.css';
 
 const DOMAIN = '@chitkara.edu.in';
@@ -15,23 +15,13 @@ function isInStudentList(email, students) {
   );
 }
 
-function checkNormalEmail(input) {
+function checkGmailEmail(input) {
   const email = input.value.trim();
 
   if (email === '') return 'Enter your email';
 
-  if (!/^[a-zA-Z]+\d+@gmail\.com$/i.test(email)) {
-    return 'Enter a valid Gmail address, e.g. abc123@gmail.com';
-  }
-
-  return '';
-}
-
-function checkPersonalEmail(input) {
-  if (input.value.trim() === '') return 'Enter your email';
-
-  if (!/^[a-zA-Z]+\d+@gmail\.com$/i.test(input.value.trim())) {
-    return 'Enter a valid Gmail address, e.g. abc123@gmail.com';
+  if (!/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(email)) {
+    return 'Enter a valid Gmail address, e.g. name@gmail.com';
   }
 
   return '';
@@ -62,6 +52,35 @@ const EMPTY = {
   semester: '',
 };
 
+const emptyOtpState = () => ({
+  sent: false,
+  verified: false,
+  code: '',
+  loading: false,
+  error: '',
+  cooldown: 0,
+});
+
+async function requestEmailOtp(email, name) {
+  const response = await fetch('/api/otp/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, name }),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok && data.ok, data };
+}
+
+async function verifyEmailOtp(email, code) {
+  const response = await fetch('/api/otp/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok && data.verified, data };
+}
+
 export default function Login({ onContinue }) {
   const [mode, setMode] = useState('new');
   const [values, setValues] = useState(EMPTY);
@@ -72,6 +91,19 @@ export default function Login({ onContinue }) {
   const [students, setStudents] = useState([]);
   const [studentsLoaded, setStudentsLoaded] = useState(false);
   const [studentsLoadError, setStudentsLoadError] = useState(false);
+
+  const [otp, setOtp] = useState({
+    email: emptyOtpState(),
+    personalEmail: emptyOtpState(),
+  });
+  const cooldownTimers = useRef({});
+
+  useEffect(() => {
+    const timers = cooldownTimers.current;
+    return () => {
+      Object.values(timers).forEach(clearInterval);
+    };
+  }, []);
 
   useEffect(() => {
     fetch('/students.json')
@@ -93,6 +125,11 @@ export default function Login({ onContinue }) {
       });
   }, []);
 
+  const clearTimers = () => {
+    Object.values(cooldownTimers.current).forEach(clearInterval);
+    cooldownTimers.current = {};
+  };
+
   const set = (key) => (e) => {
     setValues({ ...values, [key]: e.target.value });
     setErrors({ ...errors, [key]: '' });
@@ -112,6 +149,128 @@ export default function Login({ onContinue }) {
   const switchMode = (next) => {
     setMode(next);
     setErrors({});
+    setOtp({
+      email: emptyOtpState(),
+      personalEmail: emptyOtpState(),
+    });
+    clearTimers();
+  };
+
+  const sendOtp = async (fieldKey, targetEmail) => {
+    const cleanEmail = targetEmail.trim();
+    if (!cleanEmail) return;
+
+    setOtp((prev) => ({
+      ...prev,
+      [fieldKey]: { ...prev[fieldKey], loading: true, error: '' },
+    }));
+
+    try {
+      const { ok, data } = await requestEmailOtp(cleanEmail, values.name.trim());
+      if (!ok) {
+        const retrySec = Number(data?.retryAfterSeconds) || 0;
+        setOtp((prev) => ({
+          ...prev,
+          [fieldKey]: {
+            ...prev[fieldKey],
+            loading: false,
+            error: data?.message || 'Failed to send OTP.',
+            ...(retrySec > 0 ? { cooldown: retrySec } : {}),
+          },
+        }));
+        return;
+      }
+
+      const cooldownSec = Number(data?.resendAfterSeconds) || 60;
+      setOtp((prev) => ({
+        ...prev,
+        [fieldKey]: {
+          ...prev[fieldKey],
+          loading: false,
+          sent: true,
+          cooldown: cooldownSec,
+        },
+      }));
+
+      if (cooldownTimers.current[fieldKey]) {
+        clearInterval(cooldownTimers.current[fieldKey]);
+      }
+
+      cooldownTimers.current[fieldKey] = setInterval(() => {
+        setOtp((prev) => {
+          const nextCooldown = prev[fieldKey].cooldown - 1;
+          if (nextCooldown <= 0) {
+            clearInterval(cooldownTimers.current[fieldKey]);
+            delete cooldownTimers.current[fieldKey];
+          }
+          return {
+            ...prev,
+            [fieldKey]: {
+              ...prev[fieldKey],
+              cooldown: Math.max(0, nextCooldown),
+            },
+          };
+        });
+      }, 1000);
+    } catch {
+      setOtp((prev) => ({
+        ...prev,
+        [fieldKey]: {
+          ...prev[fieldKey],
+          loading: false,
+          error: 'Network error. Make sure the backend server is running and try again.',
+        },
+      }));
+    }
+  };
+
+  const verifyOtp = async (fieldKey, targetEmail) => {
+    const code = otp[fieldKey].code.trim();
+    if (!code) return;
+
+    setOtp((prev) => ({
+      ...prev,
+      [fieldKey]: { ...prev[fieldKey], loading: true, error: '' },
+    }));
+
+    try {
+      const { ok, data } = await verifyEmailOtp(targetEmail.trim(), code);
+      if (ok) {
+        if (cooldownTimers.current[fieldKey]) {
+          clearInterval(cooldownTimers.current[fieldKey]);
+          delete cooldownTimers.current[fieldKey];
+        }
+        setErrors((prev) => ({ ...prev, [fieldKey]: '' }));
+        setOtp((prev) => ({
+          ...prev,
+          [fieldKey]: {
+            ...prev[fieldKey],
+            loading: false,
+            verified: true,
+            error: '',
+            cooldown: 0,
+          },
+        }));
+      } else {
+        setOtp((prev) => ({
+          ...prev,
+          [fieldKey]: {
+            ...prev[fieldKey],
+            loading: false,
+            error: data?.message || 'Incorrect code.',
+          },
+        }));
+      }
+    } catch {
+      setOtp((prev) => ({
+        ...prev,
+        [fieldKey]: {
+          ...prev[fieldKey],
+          loading: false,
+          error: 'Network error. Please try again.',
+        },
+      }));
+    }
   };
 
   const onSubmit = (e) => {
@@ -121,7 +280,12 @@ export default function Login({ onContinue }) {
     const newErrors = {};
 
     if (mode === 'new') {
-      newErrors.email = checkNormalEmail(form.elements.email);
+      newErrors.email = checkGmailEmail(form.elements.email);
+      if (!newErrors.email && !otp.email.verified) {
+        newErrors.email = otp.email.sent
+          ? 'Please verify the OTP sent to your email before continuing.'
+          : 'Please verify your email with an OTP before continuing.';
+      }
     } else {
       newErrors.collegeEmail = studentsLoaded
         ? checkUniversityEmail(form.elements.collegeEmail, students)
@@ -129,9 +293,12 @@ export default function Login({ onContinue }) {
           ? 'Unable to load student records. Refresh the page and try again.'
           : 'Student records are still loading. Please try again.';
 
-      newErrors.personalEmail = checkPersonalEmail(
-        form.elements.personalEmail
-      );
+      newErrors.personalEmail = checkGmailEmail(form.elements.personalEmail);
+      if (!newErrors.personalEmail && !otp.personalEmail.verified) {
+        newErrors.personalEmail = otp.personalEmail.sent
+          ? 'Please verify the OTP sent to your personal email before continuing.'
+          : 'Please verify your personal email with an OTP before continuing.';
+      }
     }
 
     setErrors(newErrors);
@@ -160,6 +327,7 @@ export default function Login({ onContinue }) {
         collegeEmail,
         personalEmail: values.personalEmail.trim(),
         semester: values.semester,
+        twoFactorVerified: true,
       });
 
       setSubmitted([
@@ -168,17 +336,20 @@ export default function Login({ onContinue }) {
         ['University email', collegeEmail],
         ['Personal email', values.personalEmail.trim()],
         ['Semester', values.semester],
+        ['Verification', '2-Step Verified'],
       ]);
     } else {
       setLoginResult({
         role: 'reader',
         name: values.name.trim(),
         email: values.email.trim(),
+        twoFactorVerified: true,
       });
 
       setSubmitted([
         ['Name', values.name.trim()],
         ['Email', values.email.trim()],
+        ['Verification', '2-Step Verified'],
       ]);
     }
   };
@@ -188,6 +359,104 @@ export default function Login({ onContinue }) {
     setErrors({});
     setSubmitted(null);
     setLoginResult(null);
+    setOtp({
+      email: emptyOtpState(),
+      personalEmail: emptyOtpState(),
+    });
+    clearTimers();
+  };
+
+  const renderOtpBlock = (fieldKey, emailValue) => {
+    const state = otp[fieldKey];
+    const hasFieldError = Boolean(errors[fieldKey] && !errors[fieldKey].includes('OTP'));
+    const canVerify = state.sent && state.code.length === 6;
+
+    return (
+      <>
+        {!state.verified && (
+          <div className="otp-row">
+            {state.sent && (
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="6-digit OTP"
+                aria-label="6-digit OTP"
+                value={state.code}
+                onChange={(e) =>
+                  setOtp((prev) => ({
+                    ...prev,
+                    [fieldKey]: {
+                      ...prev[fieldKey],
+                      code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                      error: '',
+                    },
+                  }))
+                }
+              />
+            )}
+
+            <button
+              type="button"
+              className="otp-send-btn"
+              disabled={
+                !emailValue.trim() ||
+                hasFieldError ||
+                state.loading ||
+                (!canVerify && state.cooldown > 0)
+              }
+              onClick={() =>
+                canVerify
+                  ? verifyOtp(fieldKey, emailValue)
+                  : sendOtp(fieldKey, emailValue)
+              }
+            >
+              {state.loading
+                ? '…'
+                : canVerify
+                  ? 'Verify'
+                  : state.cooldown > 0
+                    ? `Resend (${state.cooldown}s)`
+                    : state.sent
+                      ? 'Resend OTP'
+                      : 'Send OTP'}
+            </button>
+          </div>
+        )}
+
+        {state.sent && !state.verified && !state.error && (
+          <p className="otp-info">
+            OTP sent — check your inbox. Expires in 5 minutes.
+          </p>
+        )}
+
+        {state.error && (
+          <p className="otp-err" role="alert">
+            {state.error}
+          </p>
+        )}
+
+        {state.verified && (
+          <p className="otp-verified-badge" role="status">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m5 12.5 4.5 4.5L19 7.5" />
+            </svg>
+            Email verified
+          </p>
+        )}
+      </>
+    );
   };
 
   return (
@@ -325,12 +594,15 @@ export default function Login({ onContinue }) {
                         placeholder="you@example.com"
                         required
                         value={values.email}
-                        onChange={setEmail('email', checkNormalEmail)}
+                        onChange={(e) => {
+                          setEmail('email', checkGmailEmail)(e);
+                          setOtp((prev) => ({ ...prev, email: emptyOtpState() }));
+                        }}
                         onBlur={(e) => {
                           if (e.target.value !== '') {
                             setErrors({
                               ...errors,
-                              email: checkNormalEmail(e.target),
+                              email: checkGmailEmail(e.target),
                             });
                           }
                         }}
@@ -341,6 +613,8 @@ export default function Login({ onContinue }) {
                           {errors.email}
                         </p>
                       )}
+
+                      {renderOtpBlock('email', values.email)}
                     </div>
                   )}
 
@@ -430,15 +704,18 @@ export default function Login({ onContinue }) {
                           placeholder="you@example.com"
                           required
                           value={values.personalEmail}
-                          onChange={setEmail(
-                            'personalEmail',
-                            checkPersonalEmail
-                          )}
+                          onChange={(e) => {
+                            setEmail('personalEmail', checkGmailEmail)(e);
+                            setOtp((prev) => ({
+                              ...prev,
+                              personalEmail: emptyOtpState(),
+                            }));
+                          }}
                           onBlur={(e) => {
                             if (e.target.value !== '') {
                               setErrors({
                                 ...errors,
-                                personalEmail: checkPersonalEmail(e.target),
+                                personalEmail: checkGmailEmail(e.target),
                               });
                             }
                           }}
@@ -449,6 +726,8 @@ export default function Login({ onContinue }) {
                             {errors.personalEmail}
                           </p>
                         )}
+
+                        {renderOtpBlock('personalEmail', values.personalEmail)}
                       </div>
 
                       <div className="field">

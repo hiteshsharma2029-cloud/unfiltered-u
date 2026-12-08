@@ -362,3 +362,64 @@
 .uu-login-page button.submit {
   color: #111426 !important;
 }
+
+/* Inline OTP Verification */
+.uu-login-page .otp-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.uu-login-page .otp-row input {
+  flex: 1;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+
+.uu-login-page .otp-send-btn {
+  appearance: none;
+  flex: none;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--uu-accent, #8b7cff);
+  border-radius: 12px;
+  color: #111426;
+  background: var(--uu-accent, #8b7cff);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.2s, opacity 0.2s;
+}
+
+.uu-login-page .otp-send-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.uu-login-page .otp-send-btn:not(:disabled):hover {
+  background: var(--uu-accent-strong, #a69aff);
+}
+
+.uu-login-page .otp-verified-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: #4ade80;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.uu-login-page .otp-info {
+  margin: 4px 0 0;
+  color: var(--uu-text-muted, rgba(255, 255, 255, 0.58));
+  font-size: 0.78rem;
+}
+
+.uu-login-page .otp-err {
+  margin: 4px 0 0;
+  color: #ff7182;
+  font-size: 0.78rem;
+}

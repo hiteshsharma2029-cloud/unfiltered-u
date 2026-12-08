@@ -470,6 +470,7 @@ export default function Settings() {
                       ['University', M.university || 'Not set'],
                       ...(M.personalEmail ? [['Personal email', M.personalEmail]] : []),
                       ...(M.semester ? [['Semester', `Semester ${M.semester}`]] : []),
+                      ...(loginUser?.twoFactorVerified ? [['2-Step Auth', 'Verified']] : []),
                       ['College profile', COLS[M.college]],
                       ['Branch', BRANCH[M.branch]],
                       ['Graduating', M.year],
