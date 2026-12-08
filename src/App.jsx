@@ -133,6 +133,7 @@ function AppContent() {
       page =
         user?.role === "verifiedStudent" ? (
           <Groups
+            user={user}
             introSeen={groupsIntroSeen}
             onIntroSeen={markGroupsIntroSeen}
           />

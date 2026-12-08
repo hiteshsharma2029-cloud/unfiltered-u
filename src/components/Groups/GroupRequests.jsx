@@ -1,29 +1,151 @@
 import Button from "../ui/Button";
 import { Empty, Identicon, Icon2 } from "./GroupsPrimitives";
 
-export default function GroupRequests({ tab, sent, onRemove, formatTime }) {
+export default function GroupRequests({
+  tab,
+  sent,
+  received = [],
+  saved = [],
+  onRemove,
+  onRespond,
+  onOpenRoom,
+  formatTime,
+}) {
   if (tab === "saved") {
-    return <Empty title="No saved groups yet." text="Groups you save will show up here." icon="saved" />;
+    if (saved.length === 0) {
+      return (
+        <Empty
+          title="No saved groups yet."
+          text="Accept a student's request (or wait for yours to be accepted) to start chatting in real time."
+          icon="saved"
+        />
+      );
+    }
+
+    return (
+      <ul className="g-sent" aria-live="polite">
+        {saved.map((room) => (
+          <li key={room.roomId} className="g-sent-row">
+            <Identicon id={room.peer.id} size={46} />
+            <span className="g-card-id">
+              <span className="g-name-row">
+                <span className="g-name-text">{room.peer.name}</span>
+                <span
+                  className={`g-online-dot${room.peer.online ? " on" : ""}`}
+                  title={room.peer.online ? "Online" : "Offline"}
+                />
+              </span>
+              <small>
+                {room.lastMessage
+                  ? `${room.lastMessage.senderName}: ${room.lastMessage.text}`
+                  : `${room.peer.university}${room.peer.semester ? ` · Sem ${room.peer.semester}` : ""}`}
+              </small>
+            </span>
+
+            <span className="g-pending">
+              <small>
+                {formatTime(room.lastMessage?.createdAt || room.createdAt)}
+              </small>
+            </span>
+
+            <Button
+              type="button"
+              size="small"
+              className="g-accept-btn"
+              onClick={() => onOpenRoom(room.roomId)}
+            >
+              Open chat
+            </Button>
+          </li>
+        ))}
+      </ul>
+    );
   }
 
   if (tab === "received") {
-    return <Empty title="No requests received." text="Requests from other students will show up here." icon="received" />;
+    if (received.length === 0) {
+      return (
+        <Empty
+          title="No requests received."
+          text="Requests from other students will show up here in real time."
+          icon="received"
+        />
+      );
+    }
+
+    return (
+      <ul className="g-sent" aria-live="polite">
+        {received.map((request) => (
+          <li key={request.id} className="g-sent-row">
+            <Identicon id={request.fromId} size={46} />
+            <span className="g-card-id">
+              <span className="g-name-row">
+                <span className="g-name-text">{request.fromName}</span>
+                <span
+                  className={`g-online-dot${request.online ? " on" : ""}`}
+                  title={request.online ? "Online" : "Offline"}
+                />
+              </span>
+              <small>
+                #{request.fromId} · {request.university}
+                {request.semester ? ` · Sem ${request.semester}` : ""} ·{" "}
+                {formatTime(request.time)}
+              </small>
+            </span>
+
+            <div className="g-req-actions">
+              <Button
+                type="button"
+                size="small"
+                className="g-accept-btn"
+                onClick={() => onRespond(request, "accept")}
+              >
+                Accept
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                className="g-remove"
+                onClick={() => onRespond(request, "decline")}
+              >
+                Decline
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
   }
 
   if (tab !== "sent") return null;
 
   if (sent.length === 0) {
-    return <Empty title="No requests sent yet." text="Requests you send will show up here." icon="sent" />;
+    return (
+      <Empty
+        title="No requests sent yet."
+        text="Requests you send will show up here."
+        icon="sent"
+      />
+    );
   }
 
   return (
     <ul className="g-sent" aria-live="polite">
       {sent.map((request) => (
         <li key={request.id} className="g-sent-row">
-          <Identicon id={request.id} size={46} />
+          <Identicon id={request.toId} size={46} />
           <span className="g-card-id">
-            <span className="g-id-text">#{request.id}</span>
-            <small>{request.university}</small>
+            <span className="g-name-row">
+              <span className="g-name-text">{request.toName}</span>
+              <span
+                className={`g-online-dot${request.online ? " on" : ""}`}
+                title={request.online ? "Online" : "Offline"}
+              />
+            </span>
+            <small>
+              #{request.toId} · {request.university}
+            </small>
           </span>
           <span className="g-pending">
             <i aria-hidden="true" />
@@ -35,7 +157,7 @@ export default function GroupRequests({ tab, sent, onRemove, formatTime }) {
             variant="ghost"
             size="small"
             className="g-remove"
-            aria-label={`Remove request to ${request.id}`}
+            aria-label={`Remove request to ${request.toName}`}
             onClick={() => onRemove(request)}
           >
             <Icon2 size={15} stroke={2.2}>

@@ -1,7 +1,14 @@
 import Button from "../ui/Button";
-import { Empty, Identicon, Icon2 } from "./GroupsPrimitives";
+import { Identicon, Icon2 } from "./GroupsPrimitives";
 
-export default function StudentProfile({ profile, onBack }) {
+export default function StudentProfile({
+  profile,
+  alreadySent,
+  alreadyConnected,
+  onSend,
+  onOpenChat,
+  onBack,
+}) {
   return (
     <div className="g-profile-page">
       <Button
@@ -20,16 +27,52 @@ export default function StudentProfile({ profile, onBack }) {
       <div className="g-profile-top">
         <Identicon id={profile.id} size={84} />
         <div>
+          <div className="g-chat-peer-name">
+            <h2 className="g-profile-name">{profile.name}</h2>
+            <span
+              className={`g-status-pill${profile.online ? " online" : ""}`}
+            >
+              <i aria-hidden="true" />
+              {profile.online ? "Online" : "Offline"}
+            </span>
+          </div>
           <p className="g-profile-id">#{profile.id}</p>
           <div className="g-chips">
-            <span className="g-chip">{profile.branch}</span>
-            <span className="g-chip">Semester {profile.semester}</span>
-            <span className="g-chip">Chitkara University</span>
+            {profile.branch && <span className="g-chip">{profile.branch}</span>}
+            {profile.semester && (
+              <span className="g-chip">Semester {profile.semester}</span>
+            )}
+            <span className="g-chip">
+              {profile.university || "Chitkara University"}
+            </span>
           </div>
         </div>
       </div>
 
-      <Empty title="Nothing here yet." text="" icon="saved" />
+      <div className="g-profile-actions">
+        {alreadyConnected ? (
+          <Button
+            type="button"
+            size="small"
+            className="g-accept-btn"
+            onClick={() => onOpenChat(profile)}
+          >
+            Open chat with {profile.name}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="small"
+            className="g-accept-btn"
+            disabled={alreadySent}
+            onClick={() => onSend(profile)}
+          >
+            {alreadySent
+              ? `Request sent to ${profile.name}`
+              : `Send group request to ${profile.name}`}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
