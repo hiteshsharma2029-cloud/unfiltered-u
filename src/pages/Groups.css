@@ -1262,3 +1262,177 @@
     max-width: 92%;
   }
 }
+
+/* Username editor, Group creator, Recommendations & Group invite UI */
+.groups .g-username-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.groups .g-username-note {
+  font-size: 0.8rem;
+  color: #fde68a;
+}
+
+.groups .g-username-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.groups .g-username-form input {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--uu-text, #fff);
+  font: inherit;
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.groups .g-username-err {
+  color: #ff7182;
+  font-size: 0.8rem;
+}
+
+.groups .g-live-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.groups .g-create-box {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(139, 124, 255, 0.35);
+  background: rgba(139, 124, 255, 0.08);
+}
+
+.groups .g-create-head h3 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.groups .g-create-head p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.groups .g-create-fields {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.groups .g-create-fields input {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--uu-text, #fff);
+  font: inherit;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.groups .g-create-invites {
+  display: grid;
+  gap: 8px;
+}
+
+.groups .g-create-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.groups .g-invite-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.groups .g-invite-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--uu-text, #fff);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.groups .g-invite-chip small {
+  color: var(--muted);
+}
+
+.groups .g-invite-chip.on {
+  border-color: var(--uu-accent, #8b7cff);
+  background: rgba(139, 124, 255, 0.24);
+}
+
+.groups .g-rec-section {
+  margin-bottom: 18px;
+}
+
+.groups .g-rec-reason {
+  margin: -6px 0 -4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--uu-accent-strong, #c9c2ff);
+}
+
+.groups .g-type-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--uu-accent-strong, #c9c2ff);
+  background: rgba(139, 124, 255, 0.16);
+  border: 1px solid rgba(139, 124, 255, 0.35);
+}
+
+.groups .g-group-invite-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.groups .g-group-invite-bar select {
+  flex: 1;
+  min-width: 200px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #0e1322;
+  color: var(--uu-text, #fff);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 640px) {
+  .groups .g-create-fields {
+    grid-template-columns: 1fr;
+  }
+}

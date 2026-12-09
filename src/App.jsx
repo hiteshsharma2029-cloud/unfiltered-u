@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useState } from "react";
+import { Suspense, lazy, useContext, useLayoutEffect, useState } from "react";
 import Intro from "./Animation.jsx";
 
 import GlobalBackground from "./global/GlobalBackground";
@@ -6,12 +6,33 @@ import Navbar, { NavContext } from "./components/Navbar/Nanbar.jsx";
 import Button from "./components/ui/Button";
 
 import Home from "./pages/Home.jsx";
-import Login from "./pages/Login.jsx";
-import Review from "./pages/Review.jsx";
-import Settings from "./pages/Settings";
-import Groups from "./pages/Groups.jsx";
 
 import { NavigationProvider } from "./NavigationContext.jsx";
+
+const Login = lazy(() => import("./pages/Login.jsx"));
+const Review = lazy(() => import("./pages/Review.jsx"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Groups = lazy(() => import("./pages/Groups.jsx"));
+
+function PageLoader() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        minHeight: "55vh",
+        display: "grid",
+        placeItems: "center",
+        color: "var(--uu-text-muted, #9696a0)",
+        fontSize: "0.95rem",
+        fontWeight: 600,
+        letterSpacing: "0.06em",
+      }}
+    >
+      Loading…
+    </div>
+  );
+}
 
 function AccessNotice({ title, message, navigate, showLogin = true }) {
   return (
@@ -130,20 +151,19 @@ function AppContent() {
       break;
 
     case "groups":
-      page =
-        user?.role === "verifiedStudent" ? (
-          <Groups
-            user={user}
-            introSeen={groupsIntroSeen}
-            onIntroSeen={markGroupsIntroSeen}
-          />
-        ) : (
-          <AccessNotice
-            title="Groups are for verified students"
-            message="Use your recognized @chitkara.edu.in student email to access anonymous student profiles and group requests."
-            navigate={navigate}
-          />
-        );
+      page = user ? (
+        <Groups
+          user={user}
+          introSeen={groupsIntroSeen}
+          onIntroSeen={markGroupsIntroSeen}
+        />
+      ) : (
+        <AccessNotice
+          title="Login required"
+          message="Log in as a new student or verified college student to create groups and message peers."
+          navigate={navigate}
+        />
+      );
       break;
 
     case "settings":
@@ -169,7 +189,7 @@ function AppContent() {
       <Navbar />
 
       <div className="uu-page-content" key={active}>
-        {page}
+        <Suspense fallback={<PageLoader />}>{page}</Suspense>
       </div>
     </div>
   );

@@ -7,15 +7,18 @@ export default function GroupChat({
   room,
   currentUserEmail,
   currentUserName,
+  students = [],
   messages,
   typingName,
   onBack,
   onSendMessage,
+  onInviteMember,
   onTypingChange,
   formatTime,
 }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
   const bottomRef = useRef(null);
   const typingTimeoutRef = useRef(null);
 
@@ -58,7 +61,18 @@ export default function GroupChat({
     }
   };
 
+  const isGroup = room.type === "group";
   const peer = room.peer;
+  const memberEmails = new Set((room.members || []).map((m) => m.email));
+  const invitableStudents = isGroup
+    ? students.filter((s) => s.role !== "reader" && !memberEmails.has(s.email))
+    : [];
+
+  const handleInviteClick = async () => {
+    if (!inviteEmail || !onInviteMember) return;
+    const ok = await onInviteMember(room.roomId, inviteEmail);
+    if (ok) setInviteEmail("");
+  };
 
   return (
     <div className="g-chat">
@@ -80,7 +94,7 @@ export default function GroupChat({
           <Identicon id={peer.id} size={42} />
           <div className="g-chat-peer-meta">
             <div className="g-chat-peer-name">
-              <span>{peer.name}</span>
+              <span>{isGroup ? room.name : peer.name}</span>
               <span
                 className={`g-status-pill${peer.online ? " online" : ""}`}
               >
@@ -89,18 +103,46 @@ export default function GroupChat({
               </span>
             </div>
             <small>
-              #{peer.id} · {peer.university}
-              {peer.semester ? ` · Sem ${peer.semester}` : ""}
+              {isGroup
+                ? `${room.members?.length || 1} member${(room.members?.length || 1) === 1 ? "" : "s"}: ${(room.members || []).map((m) => m.name).join(", ")}`
+                : `#${peer.id} · ${peer.university}${peer.semester ? ` · Sem ${peer.semester}` : ""}`}
             </small>
           </div>
         </div>
       </div>
 
+      {isGroup && invitableStudents.length > 0 && (
+        <div className="g-group-invite-bar">
+          <select
+            aria-label="Invite college student to group"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+          >
+            <option value="">Invite a college student to this group…</option>
+            {invitableStudents.map((s) => (
+              <option key={s.email} value={s.email}>
+                {s.name} ({s.university}
+                {s.semester ? ` · Sem ${s.semester}` : ""})
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            size="small"
+            className="g-accept-btn"
+            disabled={!inviteEmail}
+            onClick={handleInviteClick}
+          >
+            Send invite
+          </Button>
+        </div>
+      )}
+
       <div className="g-chat-messages" aria-live="polite">
         {messages.length === 0 ? (
           <Empty
-            title={`Start chatting with ${peer.name}`}
-            text="Your messages appear in real time with your name."
+            title={`Start chatting in ${isGroup ? room.name : peer.name}`}
+            text="Messages appear in real time with your chosen display name."
             icon="saved"
           />
         ) : (
@@ -142,8 +184,8 @@ export default function GroupChat({
           value={draft}
           maxLength={1000}
           onChange={handleDraftChange}
-          placeholder={`Message ${peer.name} as ${currentUserName}…`}
-          aria-label={`Message ${peer.name}`}
+          placeholder={`Message ${isGroup ? room.name : peer.name} as ${currentUserName}…`}
+          aria-label={`Message ${isGroup ? room.name : peer.name}`}
           autoComplete="off"
         />
         <Button

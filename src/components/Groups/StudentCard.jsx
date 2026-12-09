@@ -7,10 +7,14 @@ export default function StudentCard({
   index,
   alreadySent,
   alreadyConnected,
+  reason = "",
   onSend,
   onOpenChat,
   onSeeProfile,
 }) {
+  const roleLabel =
+    student.role === "reader" ? "New Student" : "College Student";
+
   return (
     <Card as="li" className="g-card" style={{ "--n": index }}>
       <div className="g-card-top">
@@ -25,7 +29,7 @@ export default function StudentCard({
             />
           </div>
           <small>
-            #{student.id} · {student.branch || student.university}
+            #{student.id} · {student.university || roleLabel}
           </small>
         </div>
         {alreadyConnected ? (
@@ -49,10 +53,15 @@ export default function StudentCard({
             size="small"
             className={`g-plus${alreadySent ? " done" : ""}`}
             disabled={alreadySent}
+            title={
+              alreadySent
+                ? `Private message invite sent to ${student.name}`
+                : `Invite ${student.name} to private message`
+            }
             aria-label={
               alreadySent
-                ? `Request sent to ${student.name}`
-                : `Send request to ${student.name}`
+                ? `Invite sent to ${student.name}`
+                : `Invite ${student.name} to private message`
             }
             onClick={() => onSend(student)}
           >
@@ -67,9 +76,11 @@ export default function StudentCard({
         )}
       </div>
 
+      {reason && <p className="g-rec-reason">{reason}</p>}
+
       <div className="g-card-bottom">
         <span className="g-chip">
-          {student.semester ? `Semester ${student.semester}` : student.university}
+          {student.semester ? `${roleLabel} · Sem ${student.semester}` : roleLabel}
         </span>
         <Button
           type="button"

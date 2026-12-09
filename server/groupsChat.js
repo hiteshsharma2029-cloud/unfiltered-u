@@ -28,6 +28,11 @@ const cleanText = (value, max = 120) =>
     .trim()
     .slice(0, max);
 
+const cleanUsername = (value) => {
+  const raw = String(value || '').trim().toLowerCase().replace(/^@+/, '');
+  return /^[a-z0-9_]{3,20}$/.test(raw) ? raw : '';
+};
+
 const normalizeEmail = (value) => String(value || '').trim().toLowerCase();
 
 const isValidEmail = (email) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email);
@@ -41,6 +46,12 @@ const roomIdFromEmails = (emailA, emailB) =>
     .update([normalizeEmail(emailA), normalizeEmail(emailB)].sort().join('|'))
     .digest('hex')
     .slice(0, 16);
+
+const displayNameFor = (user) => {
+  if (!user) return 'Student';
+  if (user.username) return `@${user.username}`;
+  return user.name || user.email?.split('@')[0] || 'Student';
+};
 
 function loadStore() {
   const empty = { users: {}, requests: [], rooms: {}, messages: {} };
@@ -80,33 +91,46 @@ export function attachGroupsChat(io) {
   const toPublicUser = (user) => ({
     id: user.id,
     email: user.email,
-    name: user.name,
-    university: user.university,
-    branch: user.branch,
-    semester: user.semester,
+    role: user.role || 'verifiedStudent',
+    name: displayNameFor(user),
+    username: user.username || '',
+    hasUsername: Boolean(user.username),
+    university: user.university || (user.role === 'reader' ? 'Prospective Student' : 'Chitkara University'),
+    branch: user.branch || (user.role === 'reader' ? 'New Student' : 'Verified Student'),
+    semester: user.semester || '',
     online: isOnline(user.email),
   });
 
   const buildSnapshot = (viewerEmail) => {
     const email = normalizeEmail(viewerEmail);
-    const me = store.users[email] ? toPublicUser(store.users[email]) : null;
+    const viewer = store.users[email] || null;
+    const me = viewer ? toPublicUser(viewer) : null;
 
     const students = Object.values(store.users)
       .filter((u) => u.email !== email)
       .map(toPublicUser)
-      .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+      .sort(
+        (a, b) =>
+          Number(b.role === 'verifiedStudent') - Number(a.role === 'verifiedStudent') ||
+          Number(b.online) - Number(a.online) ||
+          a.name.localeCompare(b.name)
+      );
 
     const sent = store.requests
       .filter((r) => r.status === 'pending' && r.fromEmail === email)
       .map((r) => {
         const peer = store.users[r.toEmail];
+        const pub = peer ? toPublicUser(peer) : null;
         return {
           id: r.id,
+          type: r.type || 'dm',
+          roomId: r.roomId || null,
+          groupName: r.groupName || '',
           toEmail: r.toEmail,
-          toId: peer?.id || userIdFromEmail(r.toEmail),
-          toName: peer?.name || r.toEmail.split('@')[0],
-          university: peer?.university || 'Chitkara University',
-          semester: peer?.semester || '',
+          toId: pub?.id || userIdFromEmail(r.toEmail),
+          toName: pub?.name || r.toEmail.split('@')[0],
+          university: pub?.university || 'Chitkara University',
+          semester: pub?.semester || '',
           online: isOnline(r.toEmail),
           time: r.createdAt,
         };
@@ -117,13 +141,18 @@ export function attachGroupsChat(io) {
       .filter((r) => r.status === 'pending' && r.toEmail === email)
       .map((r) => {
         const peer = store.users[r.fromEmail];
+        const pub = peer ? toPublicUser(peer) : null;
         return {
           id: r.id,
+          type: r.type || 'dm',
+          roomId: r.roomId || null,
+          groupName: r.groupName || '',
           fromEmail: r.fromEmail,
-          fromId: peer?.id || userIdFromEmail(r.fromEmail),
-          fromName: peer?.name || r.fromEmail.split('@')[0],
-          university: peer?.university || 'Chitkara University',
-          semester: peer?.semester || '',
+          fromId: pub?.id || userIdFromEmail(r.fromEmail),
+          fromName: pub?.name || r.fromEmail.split('@')[0],
+          fromRole: pub?.role || 'verifiedStudent',
+          university: pub?.university || 'Chitkara University',
+          semester: pub?.semester || '',
           online: isOnline(r.fromEmail),
           time: r.createdAt,
         };
@@ -133,20 +162,40 @@ export function attachGroupsChat(io) {
     const saved = Object.values(store.rooms)
       .filter((room) => Array.isArray(room.members) && room.members.includes(email))
       .map((room) => {
-        const peerEmail = room.members.find((m) => m !== email) || email;
-        const peerUser = store.users[peerEmail] || {
-          id: userIdFromEmail(peerEmail),
-          email: peerEmail,
-          name: peerEmail.split('@')[0],
-          university: 'Chitkara University',
-          branch: 'Verified Student',
-          semester: '',
-        };
+        const type = room.type || 'dm';
         const msgs = store.messages[room.id] || [];
         const lastMessage = msgs.length ? msgs[msgs.length - 1] : null;
+        const memberList = room.members.map((m) =>
+          store.users[m]
+            ? toPublicUser(store.users[m])
+            : toPublicUser({
+                id: userIdFromEmail(m),
+                email: m,
+                name: m.split('@')[0],
+                role: 'verifiedStudent',
+              })
+        );
+        const peerUser =
+          type === 'dm'
+            ? memberList.find((m) => m.email !== email) || memberList[0]
+            : null;
+
         return {
           roomId: room.id,
-          peer: toPublicUser(peerUser),
+          type,
+          name: type === 'group' ? room.name : peerUser?.name || 'Chat',
+          topic: room.topic || '',
+          createdBy: room.createdBy || '',
+          members: memberList,
+          peer: peerUser || {
+            id: room.id.slice(0, 8),
+            email: '',
+            role: 'group',
+            name: room.name || 'Study Group',
+            university: room.topic || `${memberList.length} members`,
+            semester: '',
+            online: memberList.some((m) => m.email !== email && m.online),
+          },
           createdAt: room.createdAt,
           lastMessageAt: room.lastMessageAt || room.createdAt,
           lastMessage: lastMessage
@@ -161,7 +210,55 @@ export function attachGroupsChat(io) {
       })
       .sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0));
 
-    return { me, students, sent, received, saved };
+    // Recommendations: suggest verified college students not yet in a DM or pending DM with viewer
+    const connectedDmEmails = new Set(
+      saved.filter((r) => r.type === 'dm').map((r) => r.peer.email)
+    );
+    const pendingDmEmails = new Set([
+      ...sent.filter((r) => r.type === 'dm').map((r) => r.toEmail),
+      ...received.filter((r) => r.type === 'dm').map((r) => r.fromEmail),
+    ]);
+
+    const recommendations = students
+      .filter(
+        (s) =>
+          s.role === 'verifiedStudent' &&
+          !connectedDmEmails.has(s.email) &&
+          !pendingDmEmails.has(s.email)
+      )
+      .map((s) => {
+        const sem = Number(s.semester) || 0;
+        let score = 0;
+        const reasons = [];
+        if (s.online) {
+          score += 3;
+          reasons.push('Online now');
+        }
+        if (sem >= 4) {
+          score += 2;
+          reasons.push(`Senior · Sem ${sem}`);
+        } else if (sem > 0) {
+          score += 1;
+          reasons.push(`Sem ${sem}`);
+        }
+        if (viewer?.role === 'reader') {
+          reasons.unshift('Verified college student');
+        } else if (viewer?.university && s.university === viewer.university) {
+          score += 2;
+          reasons.unshift('Same university');
+        } else {
+          reasons.unshift('Verified student');
+        }
+        return {
+          ...s,
+          score,
+          reason: reasons.slice(0, 2).join(' · '),
+        };
+      })
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+      .slice(0, 4);
+
+    return { me, students, sent, received, saved, recommendations };
   };
 
   const emitStateToUser = (email) => {
@@ -184,7 +281,7 @@ export function attachGroupsChat(io) {
     }
   };
 
-  const ensureRoom = (emailA, emailB) => {
+  const ensureDmRoom = (emailA, emailB) => {
     const a = normalizeEmail(emailA);
     const b = normalizeEmail(emailB);
     const roomId = roomIdFromEmails(a, b);
@@ -192,6 +289,7 @@ export function attachGroupsChat(io) {
       const now = Date.now();
       store.rooms[roomId] = {
         id: roomId,
+        type: 'dm',
         members: [a, b].sort(),
         createdAt: now,
         lastMessageAt: now,
@@ -207,15 +305,22 @@ export function attachGroupsChat(io) {
     const auth = socket.handshake.auth || {};
     const email = normalizeEmail(auth.email);
     if (!isValidEmail(email)) {
-      return next(new Error('Valid verified student email is required'));
+      return next(new Error('Valid email is required'));
     }
+    const role = auth.role === 'reader' ? 'reader' : 'verifiedStudent';
     const fallbackName = email.split('@')[0];
     socket.data.user = {
       id: userIdFromEmail(email),
       email,
+      role,
       name: cleanText(auth.name, 50) || fallbackName,
-      university: cleanText(auth.university, 80) || 'Chitkara University',
-      branch: cleanText(auth.branch, 60) || 'Verified Student',
+      username: cleanUsername(auth.username),
+      university:
+        cleanText(auth.university, 80) ||
+        (role === 'reader' ? 'Prospective Student' : 'Chitkara University'),
+      branch:
+        cleanText(auth.branch, 60) ||
+        (role === 'reader' ? 'New Student' : 'Verified Student'),
       semester: cleanText(auth.semester, 10),
     };
     return next();
@@ -244,6 +349,128 @@ export function attachGroupsChat(io) {
 
     emitStateToAllOnline();
 
+    socket.on('groups:profile:update', (payload, ack) => {
+      const raw = String(payload?.username || '').trim();
+      if (raw && !/^[a-z0-9_]{3,20}$/i.test(raw)) {
+        return ack?.({
+          ok: false,
+          message: 'Use 3–20 letters, numbers or underscores.',
+        });
+      }
+      const nextUsername = cleanUsername(raw);
+      store.users[email] = {
+        ...store.users[email],
+        username: nextUsername,
+        updatedAt: Date.now(),
+      };
+      socket.data.user.username = nextUsername;
+      saveStore(store);
+      emitStateToAllOnline();
+      return ack?.({ ok: true, username: nextUsername });
+    });
+
+    socket.on('groups:create', (payload, ack) => {
+      const groupName = cleanText(payload?.name, 60);
+      const topic = cleanText(payload?.topic, 60);
+      const inviteEmails = Array.isArray(payload?.inviteEmails)
+        ? [...new Set(payload.inviteEmails.map(normalizeEmail))]
+        : [];
+
+      if (groupName.length < 2) {
+        return ack?.({ ok: false, message: 'Enter a group name (min 2 chars).' });
+      }
+
+      const now = Date.now();
+      const roomId = `grp_${crypto.randomUUID().slice(0, 12)}`;
+      store.rooms[roomId] = {
+        id: roomId,
+        type: 'group',
+        name: groupName,
+        topic: topic || 'Study Group',
+        createdBy: email,
+        members: [email],
+        createdAt: now,
+        lastMessageAt: now,
+      };
+      store.messages[roomId] = [];
+      joinRoomForUserSockets(email, roomId);
+
+      const meLabel = displayNameFor(store.users[email]);
+      const invited = [];
+      for (const targetEmail of inviteEmails) {
+        if (!targetEmail || targetEmail === email || !store.users[targetEmail]) continue;
+        const reqEntry = {
+          id: crypto.randomUUID(),
+          type: 'group',
+          roomId,
+          groupName,
+          fromEmail: email,
+          toEmail: targetEmail,
+          status: 'pending',
+          createdAt: now,
+        };
+        store.requests.push(reqEntry);
+        invited.push(targetEmail);
+        io.to(`user:${targetEmail}`).emit('groups:toast', {
+          message: `${meLabel} invited you to group "${groupName}"`,
+        });
+      }
+
+      saveStore(store);
+      emitStateToUser(email);
+      for (const targetEmail of invited) {
+        emitStateToUser(targetEmail);
+      }
+      return ack?.({ ok: true, roomId, invitedCount: invited.length });
+    });
+
+    socket.on('groups:invite:member', (payload, ack) => {
+      const roomId = String(payload?.roomId || '');
+      const toEmail = normalizeEmail(payload?.toEmail);
+      const room = store.rooms[roomId];
+
+      if (!room || room.type !== 'group' || !room.members.includes(email)) {
+        return ack?.({ ok: false, message: 'Group not accessible.' });
+      }
+      if (!isValidEmail(toEmail) || toEmail === email || !store.users[toEmail]) {
+        return ack?.({ ok: false, message: 'Student not found.' });
+      }
+      if (room.members.includes(toEmail)) {
+        return ack?.({ ok: false, message: 'Student is already in this group.' });
+      }
+      const duplicate = store.requests.find(
+        (r) =>
+          r.status === 'pending' &&
+          r.type === 'group' &&
+          r.roomId === roomId &&
+          r.toEmail === toEmail
+      );
+      if (duplicate) {
+        return ack?.({ ok: true, alreadySent: true });
+      }
+
+      const reqEntry = {
+        id: crypto.randomUUID(),
+        type: 'group',
+        roomId,
+        groupName: room.name,
+        fromEmail: email,
+        toEmail,
+        status: 'pending',
+        createdAt: Date.now(),
+      };
+      store.requests.push(reqEntry);
+      saveStore(store);
+
+      const meLabel = displayNameFor(store.users[email]);
+      emitStateToUser(email);
+      emitStateToUser(toEmail);
+      io.to(`user:${toEmail}`).emit('groups:toast', {
+        message: `${meLabel} invited you to group "${room.name}"`,
+      });
+      return ack?.({ ok: true, requestId: reqEntry.id });
+    });
+
     socket.on('groups:request:send', (payload, ack) => {
       const toEmail = normalizeEmail(payload?.toEmail);
       if (!isValidEmail(toEmail) || toEmail === email || !store.users[toEmail]) {
@@ -256,30 +483,41 @@ export function attachGroupsChat(io) {
       }
 
       const duplicate = store.requests.find(
-        (r) => r.status === 'pending' && r.fromEmail === email && r.toEmail === toEmail
+        (r) =>
+          r.status === 'pending' &&
+          (r.type || 'dm') === 'dm' &&
+          r.fromEmail === email &&
+          r.toEmail === toEmail
       );
       if (duplicate) {
         return ack?.({ ok: true, alreadySent: true });
       }
 
-      // If the other user already sent us a request, accept it immediately.
+      const meLabel = displayNameFor(store.users[email]);
+
+      // If the other user already sent us a DM request, accept it immediately.
       const inverseIdx = store.requests.findIndex(
-        (r) => r.status === 'pending' && r.fromEmail === toEmail && r.toEmail === email
+        (r) =>
+          r.status === 'pending' &&
+          (r.type || 'dm') === 'dm' &&
+          r.fromEmail === toEmail &&
+          r.toEmail === email
       );
       if (inverseIdx !== -1) {
         store.requests.splice(inverseIdx, 1);
-        const room = ensureRoom(email, toEmail);
+        const room = ensureDmRoom(email, toEmail);
         saveStore(store);
         emitStateToUser(email);
         emitStateToUser(toEmail);
         io.to(`user:${toEmail}`).emit('groups:toast', {
-          message: `${user.name} accepted your request — chat is ready!`,
+          message: `${meLabel} accepted your request — chat is ready!`,
         });
         return ack?.({ ok: true, accepted: true, roomId: room.id });
       }
 
       const reqEntry = {
         id: crypto.randomUUID(),
+        type: 'dm',
         fromEmail: email,
         toEmail,
         status: 'pending',
@@ -291,7 +529,7 @@ export function attachGroupsChat(io) {
       emitStateToUser(email);
       emitStateToUser(toEmail);
       io.to(`user:${toEmail}`).emit('groups:toast', {
-        message: `New group request from ${user.name}`,
+        message: `New private message invite from ${meLabel}`,
       });
       return ack?.({ ok: true, requestId: reqEntry.id });
     });
@@ -322,14 +560,32 @@ export function attachGroupsChat(io) {
       }
 
       const [reqEntry] = store.requests.splice(idx, 1);
+      const meLabel = displayNameFor(store.users[email]);
       let roomId = null;
 
       if (action === 'accept') {
-        const room = ensureRoom(reqEntry.fromEmail, reqEntry.toEmail);
-        roomId = room.id;
-        io.to(`user:${reqEntry.fromEmail}`).emit('groups:toast', {
-          message: `${user.name} accepted your request!`,
-        });
+        if (reqEntry.type === 'group' && reqEntry.roomId && store.rooms[reqEntry.roomId]) {
+          const room = store.rooms[reqEntry.roomId];
+          if (!room.members.includes(email)) {
+            room.members.push(email);
+          }
+          joinRoomForUserSockets(email, room.id);
+          roomId = room.id;
+          for (const memberEmail of room.members) {
+            if (memberEmail !== email) {
+              io.to(`user:${memberEmail}`).emit('groups:toast', {
+                message: `${meLabel} joined "${room.name}"!`,
+              });
+              emitStateToUser(memberEmail);
+            }
+          }
+        } else {
+          const room = ensureDmRoom(reqEntry.fromEmail, reqEntry.toEmail);
+          roomId = room.id;
+          io.to(`user:${reqEntry.fromEmail}`).emit('groups:toast', {
+            message: `${meLabel} accepted your private chat invite!`,
+          });
+        }
       }
 
       saveStore(store);
@@ -367,12 +623,13 @@ export function attachGroupsChat(io) {
       }
 
       const currentProfile = store.users[email] || user;
+      const senderLabel = displayNameFor(currentProfile);
       const msg = {
         id: crypto.randomUUID(),
         roomId,
         senderEmail: email,
         senderId: currentProfile.id,
-        senderName: currentProfile.name,
+        senderName: senderLabel,
         text,
         createdAt: Date.now(),
       };
@@ -392,7 +649,7 @@ export function attachGroupsChat(io) {
         if (memberEmail !== email) {
           io.to(`user:${memberEmail}`).emit('groups:chat:notify', {
             roomId,
-            senderName: currentProfile.name,
+            senderName: senderLabel,
             text,
           });
         }
@@ -409,7 +666,7 @@ export function attachGroupsChat(io) {
       socket.to(`room:${roomId}`).emit('groups:chat:typing', {
         roomId,
         senderEmail: email,
-        senderName: currentProfile.name,
+        senderName: displayNameFor(currentProfile),
         typing: Boolean(payload?.typing),
       });
     });

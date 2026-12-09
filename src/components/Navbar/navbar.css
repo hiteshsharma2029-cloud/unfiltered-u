@@ -443,3 +443,17 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+.navbar .nav-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--uu-accent, #8b7cff);
+  color: #111426;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}

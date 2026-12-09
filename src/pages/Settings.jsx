@@ -3,6 +3,7 @@ import './settings.css';
 import { publishSettings } from '../global/theme';
 import SettingsHero from '../components/Hero/SettingsHero';
 import { NavContext } from '../components/Navbar/Nanbar.jsx';
+import { emitProfileUpdate } from '../store/groupsSocket.js';
 
 /* =====================================================================
    UnfilteredU settings page (React).  Usage:  <Settings />
@@ -187,9 +188,11 @@ export default function Settings() {
 
     const email = String(loginUser.email || loginUser.collegeEmail || '').trim().slice(0, 80);
     const semester = String(loginUser.semester || '');
+    const username = String(loginUser.username || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20);
     const nextProfile = {
       ...DEF.me,
       name: String(loginUser.name || '').slice(0, 40),
+      user: /^[a-z0-9_]{3,20}$/.test(username) ? username : '',
       email,
       university: String(loginUser.university || '').slice(0, 80),
       personalEmail: String(loginUser.personalEmail || '').trim().slice(0, 80),
@@ -197,7 +200,7 @@ export default function Settings() {
     };
 
     setState(current => ({ ...current, me: nextProfile }));
-    setRaw({ user: '', email, personalEmail: nextProfile.personalEmail });
+    setRaw({ user: nextProfile.user, email, personalEmail: nextProfile.personalEmail });
     setErrs({ user: '', email: '', personalEmail: '' });
 
     try {
@@ -283,9 +286,25 @@ export default function Settings() {
   /* ---- personal details: validated text inputs ---- */
   const onUser = v => {
     setRaw(r => ({ ...r, user: v })); const t = v.trim();
-    if (!t) { setErrs(e => ({ ...e, user: '' })); set('me', 'user', ''); }
-    else if (/^[a-z0-9_]{3,20}$/i.test(t)) { setErrs(e => ({ ...e, user: '' })); set('me', 'user', t.toLowerCase()); }
-    else { setErrs(e => ({ ...e, user: 'Use 3–20 letters, numbers or underscores.' })); set('me', 'user', ''); }
+    if (!t) {
+      setErrs(e => ({ ...e, user: '' }));
+      set('me', 'user', '');
+      if (loginUser) {
+        navigation?.setUser?.({ ...loginUser, username: '' });
+        emitProfileUpdate('');
+      }
+    } else if (/^[a-z0-9_]{3,20}$/i.test(t)) {
+      const lower = t.toLowerCase();
+      setErrs(e => ({ ...e, user: '' }));
+      set('me', 'user', lower);
+      if (loginUser) {
+        navigation?.setUser?.({ ...loginUser, username: lower });
+        emitProfileUpdate(lower);
+      }
+    } else {
+      setErrs(e => ({ ...e, user: 'Use 3–20 letters, numbers or underscores.' }));
+      set('me', 'user', '');
+    }
   };
   const onEmail = v => {
     setRaw(r => ({ ...r, email: v })); const t = v.trim();
@@ -470,6 +489,7 @@ export default function Settings() {
                       ['University', M.university || 'Not set'],
                       ...(M.personalEmail ? [['Personal email', M.personalEmail]] : []),
                       ...(M.semester ? [['Semester', `Semester ${M.semester}`]] : []),
+                      ...(loginUser?.twoFactorVerified ? [['2-Step Auth', 'Verified']] : []),
                       ['College profile', COLS[M.college]],
                       ['Branch', BRANCH[M.branch]],
                       ['Graduating', M.year],

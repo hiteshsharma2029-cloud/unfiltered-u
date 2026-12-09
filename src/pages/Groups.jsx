@@ -1,7 +1,8 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { io } from "socket.io-client";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
 
 import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
 import GroupsIntro from "../components/Animations/GroupsIntro";
 import GroupTabs from "../components/Groups/GroupTabs";
 import UniversitySearch from "../components/Groups/UniversitySearch";
@@ -11,46 +12,67 @@ import GroupChat from "../components/Groups/GroupChat";
 import { GROUP_TABS } from "../components/Groups/GroupsData";
 import { Icon2 } from "../components/Groups/GroupsPrimitives";
 import { NavContext } from "../components/Navbar/Nanbar.jsx";
+import {
+  setActiveRoom,
+  setGroupsToast,
+  setUserProfile,
+} from "../store/appSlice.js";
+import {
+  emitChatMessage,
+  emitChatTyping,
+  emitCreateGroup,
+  emitGroupRequestCancel,
+  emitGroupRequestRespond,
+  emitGroupRequestSend,
+  emitInviteToGroup,
+  emitProfileUpdate,
+  loadRoomChatHistory,
+} from "../store/groupsSocket.js";
 
 import "./Groups.css";
-
-const SOCKET_URL = import.meta.env.VITE_API_BASE || undefined;
 
 export default function Groups({
   user: userProp = null,
   introSeen = false,
   onIntroSeen = () => {},
 }) {
+  const dispatch = useDispatch();
   const nav = useContext(NavContext);
-  const currentUser = userProp || nav?.user || null;
+  const storeUser = useSelector((state) => state.app.user);
+  const currentUser = userProp || storeUser || nav?.user || null;
   const currentEmail = String(
     currentUser?.collegeEmail || currentUser?.email || ""
   )
     .trim()
     .toLowerCase();
-  const currentName = String(currentUser?.name || currentEmail.split("@")[0] || "Student").trim();
 
-  const [students, setStudents] = useState([]);
-  const [sent, setSent] = useState([]);
-  const [received, setReceived] = useState([]);
-  const [saved, setSaved] = useState([]);
-  const [connected, setConnected] = useState(false);
+  const isCollegeStudent = currentUser?.role === "verifiedStudent";
+  const currentUsername = String(currentUser?.username || "").trim();
+  const currentDisplayName = currentUsername
+    ? `@${currentUsername}`
+    : String(currentUser?.name || currentEmail.split("@")[0] || "Student").trim();
+
+  const {
+    students,
+    recommendations,
+    sent,
+    received,
+    saved,
+    connected,
+    activeRoomId,
+    messagesByRoom,
+    typingByRoom,
+    toast,
+  } = useSelector((state) => state.app.groups);
 
   const [tab, setTab] = useState("create");
   const [query, setQuery] = useState("");
   const [profile, setProfile] = useState(null);
-  const [activeRoomId, setActiveRoomId] = useState(null);
-  const [messagesByRoom, setMessagesByRoom] = useState({});
-  const [typingByRoom, setTypingByRoom] = useState({});
-  const [toast, setToast] = useState("");
   const [introOn, setIntroOn] = useState(!introSeen);
 
-  const socketRef = useRef(null);
-  const activeRoomRef = useRef(null);
-
-  useEffect(() => {
-    activeRoomRef.current = activeRoomId;
-  }, [activeRoomId]);
+  const [editingUsername, setEditingUsername] = useState(false);
+  const [usernameDraft, setUsernameDraft] = useState(currentUsername);
+  const [usernameError, setUsernameError] = useState("");
 
   const finishIntro = () => {
     setIntroOn(false);
@@ -60,85 +82,25 @@ export default function Groups({
   useEffect(() => {
     if (!toast) return undefined;
 
-    const timeout = window.setTimeout(() => setToast(""), 2600);
+    const timeout = window.setTimeout(() => dispatch(setGroupsToast("")), 2600);
     return () => window.clearTimeout(timeout);
-  }, [toast]);
+  }, [toast, dispatch]);
 
-  useEffect(() => {
-    if (!currentEmail) return undefined;
-
-    const socket = io(SOCKET_URL, {
-      auth: {
-        email: currentEmail,
-        name: currentName,
-        university: currentUser?.university || "Chitkara University",
-        semester: currentUser?.semester || "",
-      },
-    });
-    socketRef.current = socket;
-
-    socket.on("connect", () => setConnected(true));
-    socket.on("disconnect", () => setConnected(false));
-    socket.on("connect_error", () => setConnected(false));
-
-    socket.on("groups:state", (snapshot) => {
-      if (!snapshot) return;
-      setStudents(Array.isArray(snapshot.students) ? snapshot.students : []);
-      setSent(Array.isArray(snapshot.sent) ? snapshot.sent : []);
-      setReceived(Array.isArray(snapshot.received) ? snapshot.received : []);
-      setSaved(Array.isArray(snapshot.saved) ? snapshot.saved : []);
-    });
-
-    socket.on("groups:toast", (payload) => {
-      if (payload?.message) setToast(payload.message);
-    });
-
-    socket.on("groups:chat:message", (msg) => {
-      if (!msg?.roomId) return;
-      setMessagesByRoom((prev) => {
-        const list = prev[msg.roomId] || [];
-        if (list.some((item) => item.id === msg.id)) return prev;
-        return { ...prev, [msg.roomId]: [...list, msg] };
-      });
-    });
-
-    socket.on("groups:chat:notify", (payload) => {
-      if (!payload?.roomId || payload.roomId === activeRoomRef.current) return;
-      setToast(`New message from ${payload.senderName}`);
-    });
-
-    socket.on("groups:chat:typing", (payload) => {
-      if (!payload?.roomId) return;
-      setTypingByRoom((prev) => ({
-        ...prev,
-        [payload.roomId]: payload.typing ? payload.senderName : "",
-      }));
-    });
-
-    return () => {
-      socket.disconnect();
-      socketRef.current = null;
-    };
-  }, [currentEmail, currentName, currentUser?.university, currentUser?.semester]);
-
-  const openRoom = useCallback((roomId) => {
-    setTab("saved");
-    setProfile(null);
-    setActiveRoomId(roomId);
-
-    const socket = socketRef.current;
-    if (socket && roomId) {
-      socket.emit("groups:chat:history", { roomId }, (resp) => {
-        if (resp?.ok && Array.isArray(resp.messages)) {
-          setMessagesByRoom((prev) => ({ ...prev, [roomId]: resp.messages }));
-        }
-      });
-    }
-  }, []);
+  const openRoom = useCallback(
+    (roomId) => {
+      setTab("saved");
+      setProfile(null);
+      dispatch(setActiveRoom(roomId));
+      loadRoomChatHistory(roomId);
+    },
+    [dispatch]
+  );
 
   const openChatWithStudent = useCallback(
     (student) => {
-      const existing = saved.find((r) => r.peer.email === student.email);
+      const existing = saved.find(
+        (r) => r.type === "dm" && r.peer.email === student.email
+      );
       if (existing) {
         openRoom(existing.roomId);
       }
@@ -146,88 +108,133 @@ export default function Groups({
     [saved, openRoom]
   );
 
-  const sendRequest = (student) => {
-    const socket = socketRef.current;
-    if (!socket || !connected) {
-      setToast("Connecting to server — try again in a moment.");
+  const saveUsername = async (event) => {
+    event.preventDefault();
+    const clean = usernameDraft.trim().toLowerCase().replace(/^@+/, "");
+    if (clean && !/^[a-z0-9_]{3,20}$/.test(clean)) {
+      setUsernameError("Use 3–20 letters, numbers or underscores.");
       return;
     }
 
-    socket.emit("groups:request:send", { toEmail: student.email }, (resp) => {
-      if (!resp?.ok) {
-        setToast(resp?.message || "Could not send request.");
-        return;
+    if (currentUser) {
+      dispatch(setUserProfile({ ...currentUser, username: clean }));
+    }
+    try {
+      const savedSettings = JSON.parse(
+        localStorage.getItem("unfiltered.settings.v4") || "{}"
+      );
+      if (savedSettings && typeof savedSettings === "object") {
+        savedSettings.me = { ...(savedSettings.me || {}), user: clean };
+        localStorage.setItem(
+          "unfiltered.settings.v4",
+          JSON.stringify(savedSettings)
+        );
       }
-      if (resp.accepted && resp.roomId) {
-        setToast(`Connected with ${student.name}!`);
-        openRoom(resp.roomId);
-        return;
-      }
-      if (resp.alreadyConnected && resp.roomId) {
-        openRoom(resp.roomId);
-        return;
-      }
-      setToast(`Request sent to ${student.name}`);
-    });
-  };
+    } catch {
+      // Ignore storage errors if unavailable.
+    }
 
-  const removeRequest = (request) => {
-    const socket = socketRef.current;
-    if (!socket) return;
-
-    socket.emit("groups:request:cancel", { requestId: request.id }, (resp) => {
-      if (resp?.ok) {
-        setToast(`Request to ${request.toName} removed`);
-      }
-    });
-  };
-
-  const respondToRequest = (request, action) => {
-    const socket = socketRef.current;
-    if (!socket) return;
-
-    socket.emit(
-      "groups:request:respond",
-      { requestId: request.id, action },
-      (resp) => {
-        if (!resp?.ok) {
-          setToast(resp?.message || "Could not update request.");
-          return;
-        }
-        if (action === "accept" && resp.roomId) {
-          setToast(`Connected with ${request.fromName}!`);
-          openRoom(resp.roomId);
-        } else {
-          setToast(`Declined request from ${request.fromName}`);
-        }
-      }
+    setUsernameError("");
+    setEditingUsername(false);
+    dispatch(
+      setGroupsToast(
+        clean
+          ? `Display username updated to @${clean}`
+          : "Username cleared — real name visible"
+      )
     );
+
+    const resp = await emitProfileUpdate(clean);
+    if (resp && resp.ok === false) {
+      setUsernameError(resp.message || "Could not sync username to server.");
+    }
   };
 
-  const sendMessage = useCallback((roomId, text) => {
-    return new Promise((resolve) => {
-      const socket = socketRef.current;
-      if (!socket || !socket.connected) {
-        setToast("Disconnected from chat server.");
-        resolve(false);
-        return;
-      }
-      socket.emit("groups:chat:send", { roomId, text }, (resp) => {
-        if (!resp?.ok) {
-          setToast(resp?.message || "Message could not be sent.");
-          resolve(false);
-          return;
-        }
-        resolve(true);
-      });
-    });
-  }, []);
+  const createGroup = async ({ name, topic, inviteEmails }) => {
+    const resp = await emitCreateGroup({ name, topic, inviteEmails });
+    if (!resp?.ok) {
+      dispatch(setGroupsToast(resp?.message || "Could not create group."));
+      return false;
+    }
+    dispatch(
+      setGroupsToast(
+        resp.invitedCount > 0
+          ? `Group "${name}" created & ${resp.invitedCount} invite${resp.invitedCount === 1 ? "" : "s"} sent!`
+          : `Group "${name}" created!`
+      )
+    );
+    if (resp.roomId) {
+      openRoom(resp.roomId);
+    }
+    return true;
+  };
+
+  const inviteToGroup = async (roomId, toEmail) => {
+    const resp = await emitInviteToGroup({ roomId, toEmail });
+    if (!resp?.ok) {
+      dispatch(setGroupsToast(resp?.message || "Could not send invite."));
+      return false;
+    }
+    dispatch(
+      setGroupsToast(
+        resp.alreadySent ? "Invite already pending." : "Group invite sent!"
+      )
+    );
+    return true;
+  };
+
+  const sendRequest = async (student) => {
+    const resp = await emitGroupRequestSend(student.email);
+    if (!resp?.ok) {
+      dispatch(setGroupsToast(resp?.message || "Could not send invite."));
+      return;
+    }
+    if (resp.accepted && resp.roomId) {
+      dispatch(setGroupsToast(`Connected with ${student.name}!`));
+      openRoom(resp.roomId);
+      return;
+    }
+    if (resp.alreadyConnected && resp.roomId) {
+      openRoom(resp.roomId);
+      return;
+    }
+    dispatch(setGroupsToast(`Private message invite sent to ${student.name}`));
+  };
+
+  const removeRequest = async (request) => {
+    const resp = await emitGroupRequestCancel(request.id);
+    if (resp?.ok) {
+      dispatch(setGroupsToast(`Invite to ${request.toName} removed`));
+    }
+  };
+
+  const respondToRequest = async (request, action) => {
+    const resp = await emitGroupRequestRespond(request.id, action);
+    if (!resp?.ok) {
+      dispatch(setGroupsToast(resp?.message || "Could not update request."));
+      return;
+    }
+    if (action === "accept" && resp.roomId) {
+      dispatch(
+        setGroupsToast(
+          request.type === "group"
+            ? `Joined "${request.groupName}"!`
+            : `Connected with ${request.fromName}!`
+        )
+      );
+      openRoom(resp.roomId);
+    } else {
+      dispatch(setGroupsToast(`Declined invite from ${request.fromName}`));
+    }
+  };
+
+  const sendMessage = useCallback(
+    (roomId, text) => emitChatMessage(roomId, text),
+    []
+  );
 
   const handleTypingChange = useCallback((roomId, typing) => {
-    const socket = socketRef.current;
-    if (socket?.connected && roomId) {
-      socket.emit("groups:chat:typing", { roomId, typing });
-    }
+    emitChatTyping(roomId, typing);
   }, []);
 
   const queryLower = query.trim().toLowerCase();
@@ -249,7 +256,7 @@ export default function Groups({
     event.preventDefault();
     setTab(GROUP_TABS[nextIndex].id);
     setProfile(null);
-    setActiveRoomId(null);
+    dispatch(setActiveRoom(null));
 
     document.getElementById(`gtab-${GROUP_TABS[nextIndex].id}`)?.focus();
   };
@@ -275,10 +282,68 @@ export default function Groups({
         </h1>
 
         <p className="groups-sub">
-          Signed in as <strong>{currentName}</strong>. Connect with verified
-          students from your college and chat in real time with your name
-          visible.
+          Signed in as <strong>{currentDisplayName}</strong>{" "}
+          ({isCollegeStudent ? "College Student" : "New Student"}). Create study
+          groups, get college student recommendations, and send private message
+          invites in real time.
         </p>
+
+        {isCollegeStudent && (
+          <div className="g-username-bar">
+            {!editingUsername ? (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="small"
+                  className="g-see"
+                  onClick={() => {
+                    setUsernameDraft(currentUsername);
+                    setUsernameError("");
+                    setEditingUsername(true);
+                  }}
+                >
+                  {currentUsername ? "Change username" : "Set username"}
+                </Button>
+                {!currentUsername && (
+                  <span className="g-username-note">
+                    No username set — your real name is visible by your choice.
+                  </span>
+                )}
+              </>
+            ) : (
+              <form className="g-username-form" onSubmit={saveUsername}>
+                <input
+                  type="text"
+                  maxLength={20}
+                  placeholder="Enter username (or leave blank)"
+                  value={usernameDraft}
+                  onChange={(e) => {
+                    setUsernameDraft(e.target.value);
+                    setUsernameError("");
+                  }}
+                />
+                <Button type="submit" size="small" className="g-accept-btn">
+                  Save
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="small"
+                  className="g-remove"
+                  onClick={() => setEditingUsername(false)}
+                >
+                  Cancel
+                </Button>
+                {usernameError && (
+                  <span className="g-username-err" role="alert">
+                    {usernameError}
+                  </span>
+                )}
+              </form>
+            )}
+          </div>
+        )}
       </header>
 
       <GroupTabs
@@ -290,7 +355,7 @@ export default function Groups({
           setTab(nextTab);
           setProfile(null);
           if (nextTab !== "saved") {
-            setActiveRoomId(null);
+            dispatch(setActiveRoom(null));
           }
         }}
         onKeyDown={onTabKey}
@@ -310,9 +375,11 @@ export default function Groups({
           {tab === "create" && profile && (
             <StudentProfile
               profile={profile}
-              alreadySent={sent.some((r) => r.toEmail === profile.email)}
+              alreadySent={sent.some(
+                (r) => (r.type || "dm") === "dm" && r.toEmail === profile.email
+              )}
               alreadyConnected={saved.some(
-                (r) => r.peer.email === profile.email
+                (r) => r.type === "dm" && r.peer.email === profile.email
               )}
               onSend={sendRequest}
               onOpenChat={openChatWithStudent}
@@ -326,10 +393,12 @@ export default function Groups({
               onQueryChange={setQuery}
               queryLower={queryLower}
               students={students}
+              recommendations={recommendations}
               sent={sent}
               saved={saved}
               connected={connected}
               onSend={sendRequest}
+              onCreateGroup={createGroup}
               onOpenChat={openChatWithStudent}
               onSeeProfile={setProfile}
             />
@@ -339,11 +408,13 @@ export default function Groups({
             <GroupChat
               room={activeRoom}
               currentUserEmail={currentEmail}
-              currentUserName={currentName}
+              currentUserName={currentDisplayName}
+              students={students}
               messages={messagesByRoom[activeRoom.roomId] || []}
               typingName={typingByRoom[activeRoom.roomId] || ""}
-              onBack={() => setActiveRoomId(null)}
+              onBack={() => dispatch(setActiveRoom(null))}
               onSendMessage={sendMessage}
+              onInviteMember={inviteToGroup}
               onTypingChange={handleTypingChange}
               formatTime={formatTime}
             />

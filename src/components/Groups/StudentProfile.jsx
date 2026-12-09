@@ -9,6 +9,9 @@ export default function StudentProfile({
   onOpenChat,
   onBack,
 }) {
+  const roleLabel =
+    profile.role === "reader" ? "New Student" : "Verified College Student";
+
   return (
     <div className="g-profile-page">
       <Button
@@ -38,13 +41,13 @@ export default function StudentProfile({
           </div>
           <p className="g-profile-id">#{profile.id}</p>
           <div className="g-chips">
-            {profile.branch && <span className="g-chip">{profile.branch}</span>}
+            <span className="g-chip">{roleLabel}</span>
             {profile.semester && (
               <span className="g-chip">Semester {profile.semester}</span>
             )}
-            <span className="g-chip">
-              {profile.university || "Chitkara University"}
-            </span>
+            {profile.university && (
+              <span className="g-chip">{profile.university}</span>
+            )}
           </div>
         </div>
       </div>
@@ -57,7 +60,7 @@ export default function StudentProfile({
             className="g-accept-btn"
             onClick={() => onOpenChat(profile)}
           >
-            Open chat with {profile.name}
+            Open private chat with {profile.name}
           </Button>
         ) : (
           <Button
@@ -68,8 +71,8 @@ export default function StudentProfile({
             onClick={() => onSend(profile)}
           >
             {alreadySent
-              ? `Request sent to ${profile.name}`
-              : `Send group request to ${profile.name}`}
+              ? `Private message invite sent to ${profile.name}`
+              : `Invite ${profile.name} to private message`}
           </Button>
         )}
       </div>
