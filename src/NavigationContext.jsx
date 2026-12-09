@@ -1,49 +1,63 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { useDispatch, useSelector } from "react-redux";
 import { NavContext } from "./components/Navbar/Nanbar.jsx";
+import {
+  loginUser,
+  logoutUser,
+  markGroupsIntroSeen as markGroupsIntroSeenAction,
+  setActivePage,
+  setUserProfile,
+} from "./store/appSlice.js";
+import { syncGroupsSocket } from "./store/groupsSocket.js";
 
 export function NavigationProvider({ children }) {
-  const [active, setActive] = useState("home");
-  const [user, setUser] = useState(null);
-  const [groupsIntroSeen, setGroupsIntroSeen] = useState(false);
+  const dispatch = useDispatch();
+  const active = useSelector((state) => state.app.active);
+  const user = useSelector((state) => state.app.user);
+  const groupsIntroSeen = useSelector((state) => state.app.groupsIntroSeen);
+
+  useEffect(() => {
+    syncGroupsSocket(user);
+  }, [user]);
 
   const navigate = useCallback(
     (pageId) => {
       if (pageId === "home" || pageId === "login") {
-        setActive(pageId);
+        dispatch(setActivePage(pageId));
         return;
       }
 
       if (!user) {
-        setActive("login");
+        dispatch(setActivePage("login"));
         return;
       }
 
-      if (
-        pageId === "groups" &&
-        user.role !== "verifiedStudent"
-      ) {
-        setActive("groups");
-        return;
-      }
-
-      setActive(pageId);
+      dispatch(setActivePage(pageId));
     },
-    [user]
+    [dispatch, user]
   );
 
-  const login = useCallback((userData) => {
-    setUser(userData);
-    setActive("home");
-  }, []);
+  const setUser = useCallback(
+    (nextUser) => {
+      dispatch(setUserProfile(nextUser));
+    },
+    [dispatch]
+  );
+
+  const login = useCallback(
+    (userData) => {
+      dispatch(loginUser(userData));
+    },
+    [dispatch]
+  );
 
   const logout = useCallback(() => {
-    setUser(null);
-    setActive("home");
-  }, []);
+    dispatch(logoutUser());
+  }, [dispatch]);
 
   const markGroupsIntroSeen = useCallback(() => {
-    setGroupsIntroSeen(true);
-  }, []);
+    dispatch(markGroupsIntroSeenAction());
+  }, [dispatch]);
 
   const value = useMemo(
     () => ({
@@ -60,6 +74,7 @@ export function NavigationProvider({ children }) {
       active,
       navigate,
       user,
+      setUser,
       login,
       logout,
       groupsIntroSeen,

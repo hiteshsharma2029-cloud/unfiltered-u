@@ -1,0 +1,394 @@
+/*
+ * UNFILTERED U — external review summary backend.
+ * Flow: validate -> Tavily web search -> Gemini summarises ONLY the retrieved snippets -> JSON to React.
+ * API keys come from environment variables and never reach the browser.
+ */
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import nodemailer from 'nodemailer';
+import { Server } from 'socket.io';
+import { attachGroupsChat } from './groupsChat.js';
+import {
+  cleanUniversityName,
+  getSummaryStatus,
+  handleExternalSummary,
+} from './summaryService.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 8787;
+const cleanName = cleanUniversityName;
+
+const UNIVERSITY_DOMAIN = '@chitkara.edu.in';
+const recognizedStudentEmails = (() => {
+  try {
+    const file = path.join(__dirname, '..', 'public', 'students.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const list = Array.isArray(data?.students) ? data.students : [];
+    return new Set(
+      list
+        .map((s) => String(s?.email || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+  } catch {
+    return new Set();
+  }
+})();
+
+/* ---------------- 2-step verification (6-digit OTP) ---------------- */
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const otpChallenges = new Map();
+const emailOtpChallenges = new Map();
+const otpHits = new Map();
+
+const otpLimited = (ip) => {
+  const now = Date.now();
+  const arr = (otpHits.get(ip) || []).filter((t) => now - t < 60000);
+  arr.push(now);
+  otpHits.set(ip, arr);
+  return arr.length > 12;
+};
+
+const pruneMap = (map) => {
+  const now = Date.now();
+  for (const [key, entry] of map) {
+    if (entry.expiresAt <= now) map.delete(key);
+  }
+};
+
+const pruneOtpChallenges = () => {
+  pruneMap(otpChallenges);
+  pruneMap(emailOtpChallenges);
+};
+
+const hashOtp = (code, salt) =>
+  crypto.createHmac('sha256', salt).update(String(code)).digest('hex');
+
+const maskEmail = (email) => {
+  const [local = '', domain = ''] = String(email).split('@');
+  if (!domain) return email;
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}${'*'.repeat(Math.max(2, local.length - visible.length))}@${domain}`;
+};
+
+const isValidEmail = (email) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email);
+
+let mailTransporter = null;
+let mailTransporterKey = '';
+
+const isSmtpConfigured = () =>
+  Boolean(String(process.env.SMTP_EMAIL || '').trim() && String(process.env.SMTP_APP_PASSWORD || '').trim());
+
+const isResendConfigured = () =>
+  Boolean(String(process.env.RESEND_API_KEY || '').trim() && String(process.env.OTP_FROM_EMAIL || '').trim());
+
+const isOtpConfigured = () => isSmtpConfigured() || isResendConfigured();
+
+function getMailTransporter() {
+  const user = String(process.env.SMTP_EMAIL || '').trim();
+  const pass = String(process.env.SMTP_APP_PASSWORD || '').replace(/\s+/g, '');
+  const key = `${user}:${pass}`;
+  if (!mailTransporter || mailTransporterKey !== key) {
+    mailTransporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user, pass },
+    });
+    mailTransporterKey = key;
+  }
+  return { transporter: mailTransporter, from: user };
+}
+
+async function sendOtpEmail(to, name, code) {
+  if (isSmtpConfigured()) {
+    const { transporter, from } = getMailTransporter();
+    const safeName = cleanName(name || '') || 'there';
+    await transporter.sendMail({
+      from: `"UNFILTERED U" <${from}>`,
+      to,
+      subject: 'Your UNFILTERED U verification code',
+      text: `Hi ${safeName},\n\nYour 6-digit UNFILTERED U verification code is: ${code}\n\nThis code expires in 5 minutes. If you did not request this code, you can safely ignore this email.\n`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:0 auto;padding:24px;background:#0e1322;color:#f4f6ff;border-radius:16px;border:1px solid #262d47;">
+        <p style="margin:0 0 8px;font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#9ea6c8;">UNFILTERED U</p>
+        <h2 style="margin:0 0 12px;font-size:20px;">Verify your login</h2>
+        <p style="margin:0 0 18px;color:#c7cde6;line-height:1.5;">Hi ${safeName}, enter this 6-digit code to finish 2-step verification:</p>
+        <div style="font-size:28px;font-weight:800;letter-spacing:0.22em;text-align:center;padding:14px 16px;border-radius:12px;background:#161d34;border:1px solid #8b7cff;color:#ffffff;">${code}</div>
+        <p style="margin:16px 0 0;font-size:12px;color:#9ea6c8;">Expires in 5 minutes. Never share this code with anyone.</p>
+      </div>`,
+    });
+    return true;
+  }
+
+  if (isResendConfigured()) {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      },
+      body: JSON.stringify({
+        from: process.env.OTP_FROM_EMAIL,
+        to: [to],
+        subject: 'Your UNFILTERED U verification code',
+        text: `Hi ${name || 'there'},\n\nYour 6-digit UNFILTERED U verification code is: ${code}\nThis code expires in 5 minutes.\n`,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`resend ${r.status}`);
+    return true;
+  }
+
+  return false;
+}
+
+async function issueOtpChallenge({ map, key, email, name }) {
+  const prev = map.get(key);
+  if (prev) {
+    const waitMs = OTP_RESEND_COOLDOWN_MS - (Date.now() - prev.createdAt);
+    if (waitMs > 0) {
+      const waitSec = Math.ceil(waitMs / 1000);
+      return {
+        status: 429,
+        body: {
+          ok: false,
+          error: 'cooldown',
+          retryAfterSeconds: waitSec,
+          message: `Please wait ${waitSec}s before requesting a new code.`,
+        },
+      };
+    }
+    map.delete(key);
+  }
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  const salt = crypto.randomBytes(16).toString('hex');
+  const now = Date.now();
+
+  try {
+    await sendOtpEmail(email, name, code);
+  } catch (e) {
+    console.error('OTP email send failed:', e.message);
+    return {
+      status: 502,
+      body: {
+        ok: false,
+        error: 'email_send_failed',
+        message: 'Could not send verification email. Check your SMTP_EMAIL and SMTP_APP_PASSWORD in .env.',
+      },
+    };
+  }
+
+  const entry = {
+    key,
+    email,
+    salt,
+    codeHash: hashOtp(code, salt),
+    createdAt: now,
+    expiresAt: now + OTP_TTL_MS,
+    attempts: 0,
+  };
+  map.set(key, entry);
+  return { status: 200, entry };
+}
+
+function verifyOtpFromMap(map, key, rawCode) {
+  const code = String(rawCode || '').replace(/\D/g, '').slice(0, 6);
+  if (!key || code.length !== 6) {
+    return { status: 400, body: { verified: false, error: 'bad_request', message: 'Enter the 6-digit verification code.' } };
+  }
+
+  const entry = map.get(key);
+  if (!entry) {
+    return { status: 410, body: { verified: false, error: 'expired', message: 'Verification code expired. Please request a new code.' } };
+  }
+
+  if (entry.attempts >= OTP_MAX_ATTEMPTS) {
+    map.delete(key);
+    return { status: 429, body: { verified: false, error: 'too_many_attempts', message: 'Too many wrong attempts. Request a new code.' } };
+  }
+
+  const expected = Buffer.from(entry.codeHash, 'hex');
+  const actual = Buffer.from(hashOtp(code, entry.salt), 'hex');
+  const match = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+
+  if (!match) {
+    entry.attempts += 1;
+    const attemptsRemaining = Math.max(0, OTP_MAX_ATTEMPTS - entry.attempts);
+    if (attemptsRemaining === 0) {
+      map.delete(key);
+      return { status: 429, body: { verified: false, error: 'too_many_attempts', message: 'Too many wrong attempts. Request a new code.' } };
+    }
+    return {
+      status: 400,
+      body: {
+        verified: false,
+        error: 'invalid_code',
+        attemptsRemaining,
+        message: `Incorrect code. ${attemptsRemaining} attempt${attemptsRemaining === 1 ? '' : 's'} remaining.`,
+      },
+    };
+  }
+
+  map.delete(key);
+  return {
+    status: 200,
+    body: {
+      verified: true,
+      email: entry.email,
+      verifiedAt: new Date().toISOString(),
+    },
+  };
+}
+
+/* ---------------- routes ---------------- */
+const corsOrigins = process.env.FRONTEND_URL
+  ? process.env.FRONTEND_URL.split(',').map((s) => s.trim()).filter(Boolean)
+  : true;
+
+const app = express();
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (corsOrigins === true && origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  } else if (Array.isArray(corsOrigins) && origin && corsOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  return next();
+});
+app.use(express.json({ limit: '2kb' }));
+
+app.get('/api/auth/2fa/status', (_req, res) => {
+  res.json({ configured: isOtpConfigured() });
+});
+
+app.post('/api/otp/send', async (req, res) => {
+  if (!isOtpConfigured()) {
+    return res.status(503).json({
+      ok: false,
+      error: 'email_not_configured',
+      message: 'Email verification is not configured on the server. Add SMTP_EMAIL and SMTP_APP_PASSWORD in .env.',
+    });
+  }
+  if (otpLimited(req.ip)) {
+    return res.status(429).json({ ok: false, error: 'rate_limited', message: 'Too many OTP requests. Please wait a minute.' });
+  }
+  pruneOtpChallenges();
+
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const name = cleanName(req.body?.name || '');
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ ok: false, error: 'invalid_email', message: 'Please provide a valid email address.' });
+  }
+  if (
+    email.endsWith(UNIVERSITY_DOMAIN) &&
+    recognizedStudentEmails.size > 0 &&
+    !recognizedStudentEmails.has(email)
+  ) {
+    return res.status(404).json({ ok: false, error: 'email_not_found', message: 'Email does not exist' });
+  }
+
+  const result = await issueOtpChallenge({ map: emailOtpChallenges, key: email, email, name });
+  if (result.status !== 200) {
+    return res.status(result.status).json(result.body);
+  }
+
+  res.json({
+    ok: true,
+    maskedEmail: maskEmail(email),
+    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+    resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+  });
+});
+
+app.post('/api/otp/verify', (req, res) => {
+  pruneOtpChallenges();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const result = verifyOtpFromMap(emailOtpChallenges, email, req.body?.code);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/auth/2fa/request', async (req, res) => {
+  if (!isOtpConfigured()) {
+    return res.status(503).json({
+      error: 'email_not_configured',
+      message: 'Email verification is not configured on the server. Add SMTP_EMAIL and SMTP_APP_PASSWORD in .env.',
+    });
+  }
+  if (otpLimited(req.ip)) return res.status(429).json({ error: 'rate_limited', message: 'Too many OTP requests. Please wait a minute.' });
+  pruneOtpChallenges();
+
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const name = cleanName(req.body?.name || '');
+  const previousChallengeId = String(req.body?.previousChallengeId || '');
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'invalid_email', message: 'Please provide a valid email address.' });
+  }
+
+  if (previousChallengeId && otpChallenges.has(previousChallengeId)) {
+    const prev = otpChallenges.get(previousChallengeId);
+    const waitMs = OTP_RESEND_COOLDOWN_MS - (Date.now() - prev.createdAt);
+    if (waitMs > 0) {
+      return res.status(429).json({
+        error: 'cooldown',
+        retryAfterSeconds: Math.ceil(waitMs / 1000),
+        message: `Please wait ${Math.ceil(waitMs / 1000)}s before requesting a new code.`,
+      });
+    }
+    otpChallenges.delete(previousChallengeId);
+  }
+
+  const challengeId = crypto.randomUUID();
+  const result = await issueOtpChallenge({ map: otpChallenges, key: challengeId, email, name });
+  if (result.status !== 200) {
+    return res.status(result.status).json(result.body);
+  }
+
+  res.json({
+    challengeId,
+    maskedEmail: maskEmail(email),
+    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+    resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+    delivery: 'email',
+  });
+});
+
+app.post('/api/auth/2fa/verify', (req, res) => {
+  pruneOtpChallenges();
+  const challengeId = String(req.body?.challengeId || '').trim();
+  const result = verifyOtpFromMap(otpChallenges, challengeId, req.body?.code);
+  res.status(result.status).json(result.body);
+});
+
+app.get('/api/external-summary/status', (_q, res) => {
+  res.json(getSummaryStatus());
+});
+
+app.post('/api/external-summary', handleExternalSummary);
+
+const httpServer = http.createServer(app);
+const io = new Server(httpServer, {
+  cors: {
+    origin: corsOrigins,
+    methods: ['GET', 'POST'],
+    credentials: true,
+  },
+});
+attachGroupsChat(io);
+
+httpServer.listen(PORT, () => {
+  const summary = getSummaryStatus();
+  console.log(
+    `Summary + Groups Socket API on :${PORT} (summary: ${summary.searchProvider || 'none'} + ${summary.aiProvider || 'none'})`
+  );
+});

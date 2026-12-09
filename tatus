@@ -1,0 +1,14 @@
+ .gitignore                                 |   1 [32m+[m
+ package-lock.json                          | 281 [32m++++++++++++++++++++++++++[m[31m-[m
+ package.json                               |   4 [32m+[m[31m-[m
+ server/index.js                            |  33 [32m+++[m[31m-[m
+ src/App.jsx                                |   1 [32m+[m
+ src/components/Groups/GroupRequests.jsx    | 138 [32m+++++++++++++[m[31m-[m
+ src/components/Groups/GroupTabs.jsx        |  59 [32m+++[m[31m---[m
+ src/components/Groups/StudentCard.jsx      |  77 [32m+++++[m[31m---[m
+ src/components/Groups/StudentProfile.jsx   |  55 [32m+++++[m[31m-[m
+ src/components/Groups/UniversitySearch.jsx |  98 [32m+++++++[m[31m---[m
+ src/pages/Groups.css                       | 270 [32m++++++++++++++++++++++++++[m
+ src/pages/Groups.jsx                       | 297 [32m+++++++++++++++++++++++[m[31m------[m
+ vite.config.js                             |   4 [32m+[m
+ 13 files changed, 1166 insertions(+), 152 deletions(-)

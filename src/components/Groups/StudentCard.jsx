@@ -6,42 +6,82 @@ export default function StudentCard({
   student,
   index,
   alreadySent,
+  alreadyConnected,
+  reason = "",
   onSend,
+  onOpenChat,
   onSeeProfile,
 }) {
+  const roleLabel =
+    student.role === "reader" ? "New Student" : "College Student";
+
   return (
     <Card as="li" className="g-card" style={{ "--n": index }}>
       <div className="g-card-top">
         <Identicon id={student.id} />
         <div className="g-card-id">
-          <span className="g-id-text">#{student.id}</span>
-          <small>{student.branch}</small>
+          <div className="g-name-row">
+            <span className="g-name-text">{student.name}</span>
+            <span
+              className={`g-online-dot${student.online ? " on" : ""}`}
+              title={student.online ? "Online now" : "Offline"}
+              aria-label={student.online ? "Online" : "Offline"}
+            />
+          </div>
+          <small>
+            #{student.id} · {student.university || roleLabel}
+          </small>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="small"
-          className={`g-plus${alreadySent ? " done" : ""}`}
-          disabled={alreadySent}
-          aria-label={
-            alreadySent
-              ? `Request sent to ${student.id}`
-              : `Send request to ${student.id}`
-          }
-          onClick={() => onSend(student)}
-        >
-          <Icon2 size={18} stroke={2.2}>
-            {alreadySent ? (
-              <path d="m5 12.5 4.5 4.5L19 7.5" />
-            ) : (
-              <path d="M12 5v14M5 12h14" />
-            )}
-          </Icon2>
-        </Button>
+        {alreadyConnected ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="small"
+            className="g-plus done"
+            aria-label={`Chat with ${student.name}`}
+            title="Already connected — open chat"
+            onClick={() => onOpenChat(student)}
+          >
+            <Icon2 size={17} stroke={2.1}>
+              <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" />
+            </Icon2>
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="small"
+            className={`g-plus${alreadySent ? " done" : ""}`}
+            disabled={alreadySent}
+            title={
+              alreadySent
+                ? `Private message invite sent to ${student.name}`
+                : `Invite ${student.name} to private message`
+            }
+            aria-label={
+              alreadySent
+                ? `Invite sent to ${student.name}`
+                : `Invite ${student.name} to private message`
+            }
+            onClick={() => onSend(student)}
+          >
+            <Icon2 size={18} stroke={2.2}>
+              {alreadySent ? (
+                <path d="m5 12.5 4.5 4.5L19 7.5" />
+              ) : (
+                <path d="M12 5v14M5 12h14" />
+              )}
+            </Icon2>
+          </Button>
+        )}
       </div>
 
+      {reason && <p className="g-rec-reason">{reason}</p>}
+
       <div className="g-card-bottom">
-        <span className="g-chip">Semester {student.semester}</span>
+        <span className="g-chip">
+          {student.semester ? `${roleLabel} · Sem ${student.semester}` : roleLabel}
+        </span>
         <Button
           type="button"
           variant="ghost"

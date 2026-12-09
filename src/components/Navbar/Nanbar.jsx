@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useSelector } from "react-redux";
 
 import "./navbar.css";
 
@@ -97,7 +98,7 @@ function NavbarWordmark() {
   );
 }
 
-function NavItem({ item, active, onSelect, user }) {
+function NavItem({ item, active, onSelect, user, badgeCount = 0 }) {
   const [open, setOpen] = useState(false);
   const [shift, setShift] = useState(0);
 
@@ -155,11 +156,8 @@ function NavItem({ item, active, onSelect, user }) {
 
   const tooltipDescription =
     item.id === "groups" && !user
-      ? "Log in as a verified Chitkara student to access Groups."
-      : item.id === "groups" &&
-          user.role !== "verifiedStudent"
-        ? "Groups is available only to verified Chitkara students."
-        : item.description;
+      ? "Log in as a new or college student to access Groups."
+      : item.description;
 
   return (
     <li
@@ -190,6 +188,11 @@ function NavItem({ item, active, onSelect, user }) {
       >
         <Icon name={item.id} />
         <span className="nav-label">{item.label}</span>
+        {badgeCount > 0 && (
+          <span className="nav-badge" aria-label={`${badgeCount} notifications`}>
+            {badgeCount > 9 ? "9+" : badgeCount}
+          </span>
+        )}
       </button>
 
       <div
@@ -217,6 +220,9 @@ export default function Navbar() {
   }
 
   const { active, navigate, user } = navigation;
+  const groupsAlertCount = useSelector(
+    (state) => state.app.groups.received.length + state.app.groups.unreadCount
+  );
 
   return (
     <>
@@ -251,6 +257,7 @@ export default function Navbar() {
                   active={active === item.id}
                   onSelect={navigate}
                   user={user}
+                  badgeCount={item.id === "groups" ? groupsAlertCount : 0}
                 />
               ))}
             </ul>
