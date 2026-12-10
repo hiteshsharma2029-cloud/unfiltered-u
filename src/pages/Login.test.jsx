@@ -139,6 +139,17 @@ describe("Login page validation and 2FA OTP flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     await screen.findByText("Email verified");
 
+    expect(screen.queryByLabelText(/Personal email/i)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Course"), {
+      target: { value: "B.Tech" },
+    });
+    fireEvent.change(screen.getByLabelText("Branch"), {
+      target: { value: "Computer Science" },
+    });
+    fireEvent.change(screen.getByLabelText("Graduating year"), {
+      target: { value: "2028" },
+    });
     fireEvent.change(screen.getByLabelText("Semester"), {
       target: { value: "4" },
     });
@@ -147,12 +158,23 @@ describe("Login page validation and 2FA OTP flow", () => {
 
     const generatedRow = await screen.findByText(/^@user_\d{6} \(auto-generated\)$/);
     expect(generatedRow).toBeInTheDocument();
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(screen.getByText("B.Tech")).toBeInTheDocument();
+    expect(screen.getByText("Computer Science")).toBeInTheDocument();
+    expect(screen.getByText("2028")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Continue to website" }));
     expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onContinue.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        role: "verifiedStudent",
+        course: "B.Tech",
+        branch: "Computer Science",
+        graduatingYear: "2028",
+        semester: "4",
+      })
+    );
     expect(onContinue.mock.calls[0][0].username).toMatch(/^user_\d{6}$/);
-    expect(onContinue.mock.calls[0][0].personalEmail).toBe("");
+    expect(onContinue.mock.calls[0][0].personalEmail).toBeUndefined();
   });
 
   it("supports generating an anonymous random username in New Student login", async () => {

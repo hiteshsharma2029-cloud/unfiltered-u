@@ -224,6 +224,10 @@ export default function Groups({
     const resp = await emitGroupRequestCancel(request.id);
     if (resp?.ok) {
       dispatch(setGroupsToast(`Invite to ${request.toName} removed`));
+    } else {
+      dispatch(
+        setGroupsToast(resp?.message || "Could not remove request.")
+      );
     }
   };
 
@@ -452,6 +456,7 @@ export default function Groups({
               onSend={sendRequest}
               onCreateGroup={createGroup}
               onOpenChat={openChatWithStudent}
+              onRemoveContact={removeContactFromProfile}
               onSeeProfile={setProfile}
             />
           )}

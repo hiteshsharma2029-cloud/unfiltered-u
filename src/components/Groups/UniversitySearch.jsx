@@ -17,6 +17,7 @@ export default function UniversitySearch({
   onSend,
   onCreateGroup,
   onOpenChat,
+  onRemoveContact,
   onSeeProfile,
 }) {
   const [createOpen, setCreateOpen] = useState(initialCreateOpen);
@@ -29,7 +30,21 @@ export default function UniversitySearch({
 
   const filtered = queryLower
     ? students.filter((student) => {
-        const hay = `${student.name} ${student.username || ""} ${student.university} ${student.branch} ${student.id}`.toLowerCase();
+        const hay = [
+          student.name,
+          student.username,
+          student.university,
+          student.branch,
+          student.course,
+          student.graduatingYear,
+          student.semester
+            ? `sem ${student.semester} semester ${student.semester} ${student.semester}`
+            : "",
+          student.id,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
         return hay.includes(queryLower);
       })
     : students;
@@ -78,6 +93,7 @@ export default function UniversitySearch({
         reason={reason}
         onSend={onSend}
         onOpenChat={onOpenChat}
+        onRemoveContact={onRemoveContact}
         onSeeProfile={onSeeProfile}
       />
     );
@@ -182,8 +198,8 @@ export default function UniversitySearch({
           type="search"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search by name, @username, or university"
-          aria-label="Search students or university"
+          placeholder="Search by username, branch, course, graduating year, semester, or university"
+          aria-label="Search by username, branch, course, graduating year, semester, or university"
           autoComplete="off"
         />
       </label>

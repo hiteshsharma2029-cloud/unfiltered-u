@@ -209,7 +209,7 @@ function NavItem({ item, active, onSelect, user, badgeCount = 0 }) {
   );
 }
 
-function UserDetailsModal({ user, onClose, onLogout }) {
+function UserDetailsModal({ user, onClose, onEditDetails, onLogout }) {
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key === "Escape") onClose();
@@ -227,7 +227,9 @@ function UserDetailsModal({ user, onClose, onLogout }) {
     ["Role", roleLabel],
     ["Email", primaryEmail],
     ...(user.university ? [["University", user.university]] : []),
-    ...(user.personalEmail ? [["Personal email", user.personalEmail]] : []),
+    ...(user.course ? [["Course", user.course]] : []),
+    ...(user.branch ? [["Branch", user.branch]] : []),
+    ...(user.graduatingYear ? [["Graduating year", user.graduatingYear]] : []),
     ...(user.semester ? [["Semester", `Semester ${user.semester}`]] : []),
     ...(user.twoFactorVerified ? [["Verification", "2-Step Verified"]] : []),
   ];
@@ -273,6 +275,16 @@ function UserDetailsModal({ user, onClose, onLogout }) {
         </dl>
 
         <div className="uu-nav-modal-actions">
+          <button
+            type="button"
+            className="uu-nav-modal-btn secondary"
+            onClick={() => {
+              onClose();
+              onEditDetails();
+            }}
+          >
+            Edit personal details
+          </button>
           <button
             type="button"
             className="uu-nav-modal-btn secondary"
@@ -395,6 +407,10 @@ export default function Navbar() {
         <UserDetailsModal
           user={user}
           onClose={() => setAccountOpen(false)}
+          onEditDetails={() => {
+            window.location.hash = "me";
+            navigate("settings");
+          }}
           onLogout={logout}
         />
       )}

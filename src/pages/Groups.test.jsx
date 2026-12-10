@@ -37,7 +37,21 @@ function renderGroups() {
           email: "peer@gmail.com",
           role: "reader",
           name: "@peer_user",
+          username: "peer_user",
           university: "Prospective Student",
+          online: true,
+        },
+        {
+          id: "p2",
+          email: "senior@iitd.edu.in",
+          role: "verifiedStudent",
+          name: "@quiet_senior",
+          username: "quiet_senior",
+          university: "IIT Delhi",
+          course: "B.Tech",
+          branch: "Computer Science",
+          graduatingYear: "2027",
+          semester: "6",
           online: true,
         },
       ],
@@ -150,5 +164,17 @@ describe("Groups contact removal and username change notification permission", (
       expect(removeSpy).toHaveBeenCalledWith("dm_peer");
       expect(store.getState().app.groups.saved).toHaveLength(0);
     });
+  });
+
+  it("searches students by username, branch, course, graduating year, and semester in the same search bar", () => {
+    renderGroups();
+
+    const searchInput = screen.getByRole("searchbox");
+
+    for (const term of ["quiet_senior", "Computer Science", "B.Tech", "2027", "Sem 6"]) {
+      fireEvent.change(searchInput, { target: { value: term } });
+      expect(screen.getByText("@quiet_senior")).toBeInTheDocument();
+      expect(screen.queryByText("@peer_user")).not.toBeInTheDocument();
+    }
   });
 });

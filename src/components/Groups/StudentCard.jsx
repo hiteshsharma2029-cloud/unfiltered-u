@@ -10,6 +10,7 @@ export default function StudentCard({
   reason = "",
   onSend,
   onOpenChat,
+  onRemoveContact,
   onSeeProfile,
 }) {
   const roleLabel =
@@ -80,20 +81,43 @@ export default function StudentCard({
 
       <div className="g-card-bottom">
         <span className="g-chip">
-          {student.semester ? `${roleLabel} · Sem ${student.semester}` : roleLabel}
+          {[
+            student.course || roleLabel,
+            student.branch && student.branch !== "New Student" && student.branch !== "Verified Student"
+              ? student.branch
+              : null,
+            student.semester ? `Sem ${student.semester}` : null,
+            student.graduatingYear ? `Class of ${student.graduatingYear}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="small"
-          className="g-see"
-          onClick={() => onSeeProfile(student)}
-        >
-          See profile
-          <Icon2 size={14} stroke={2.2}>
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </Icon2>
-        </Button>
+        <div className="g-req-actions">
+          {alreadyConnected && onRemoveContact && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              className="g-remove"
+              aria-label={`Remove ${student.name}`}
+              onClick={() => onRemoveContact(student)}
+            >
+              Remove
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="small"
+            className="g-see"
+            onClick={() => onSeeProfile(student)}
+          >
+            See profile
+            <Icon2 size={14} stroke={2.2}>
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </Icon2>
+          </Button>
+        </div>
       </div>
     </Card>
   );

@@ -48,7 +48,10 @@ export function syncGroupsSocket(user) {
       username: user?.username || "",
       university:
         user?.university ||
-        (user?.role === "reader" ? "Prospective Student" : "Chitkara University"),
+        (user?.role === "reader" ? "Prospective Student" : "College Student"),
+      branch: user?.branch || "",
+      course: user?.course || "",
+      graduatingYear: user?.graduatingYear || "",
       semester: user?.semester || "",
     },
   });
@@ -170,14 +173,49 @@ export function emitGroupRequestSend(toEmail) {
   });
 }
 
+async function postJsonFallback(url, body, fallbackMessage) {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => null);
+    if (data && typeof data.ok === "boolean") {
+      return data;
+    }
+    return { ok: false, message: fallbackMessage };
+  } catch {
+    return { ok: false, message: fallbackMessage };
+  }
+}
+
 export function emitGroupRequestCancel(requestId) {
   return new Promise((resolve) => {
-    if (!activeSocket) {
-      resolve({ ok: false });
+    const fallback = () =>
+      postJsonFallback(
+        "/api/groups/request/cancel",
+        { email: connectedEmail, requestId },
+        "Could not remove request."
+      );
+
+    if (!activeSocket || !activeSocket.connected) {
+      fallback().then(resolve);
       return;
     }
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        fallback().then(resolve);
+      }
+    }, 1800);
     activeSocket.emit("groups:request:cancel", { requestId }, (resp) => {
-      resolve(resp || { ok: false });
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(resp || { ok: false, message: "Could not remove request." });
+      }
     });
   });
 }
@@ -196,20 +234,24 @@ export function emitGroupRequestRespond(requestId, action) {
 
 export function emitRemoveSavedGroup(roomId) {
   return new Promise((resolve) => {
+    const fallback = () =>
+      postJsonFallback(
+        "/api/groups/saved/remove",
+        { email: connectedEmail, roomId },
+        "Could not remove saved group."
+      );
+
     if (!activeSocket || !activeSocket.connected) {
-      resolve({ ok: false, message: "Connecting to server — try again in a moment." });
+      fallback().then(resolve);
       return;
     }
     let settled = false;
     const timer = window.setTimeout(() => {
       if (!settled) {
         settled = true;
-        resolve({
-          ok: false,
-          message: "Server did not respond — please restart npm run server and try again.",
-        });
+        fallback().then(resolve);
       }
-    }, 2500);
+    }, 1800);
     activeSocket.emit("groups:saved:remove", { roomId }, (resp) => {
       if (!settled) {
         settled = true;

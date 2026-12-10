@@ -43,8 +43,19 @@ export default function StudentProfile({
           <p className="g-profile-id">#{profile.id}</p>
           <div className="g-chips">
             <span className="g-chip">{roleLabel}</span>
+            {profile.course && (
+              <span className="g-chip">{profile.course}</span>
+            )}
+            {profile.branch &&
+              profile.branch !== "New Student" &&
+              profile.branch !== "Verified Student" && (
+                <span className="g-chip">{profile.branch}</span>
+              )}
             {profile.semester && (
               <span className="g-chip">Semester {profile.semester}</span>
+            )}
+            {profile.graduatingYear && (
+              <span className="g-chip">Class of {profile.graduatingYear}</span>
             )}
             {profile.university && (
               <span className="g-chip">{profile.university}</span>

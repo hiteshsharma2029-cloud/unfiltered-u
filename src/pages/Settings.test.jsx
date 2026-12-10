@@ -15,7 +15,7 @@ vi.mock("../store/groupsSocket.js", () => ({
   emitProfileUpdate: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
-function renderSettings(user) {
+function renderSettings(user, openViaDirectButton = true) {
   const setUser = vi.fn();
   const navValue = {
     active: "settings",
@@ -36,16 +36,20 @@ function renderSettings(user) {
     </NavContext.Provider>
   );
 
-  fireEvent.click(screen.getByRole("tab", { name: "Personal" }));
+  if (openViaDirectButton) {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit personal details" })
+    );
+  }
   return { setUser, ...view };
 }
 
-describe("Settings Personal tab role-based editing", () => {
+describe("Settings Edit personal details button and role-based editing", () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it("allows College Student to change username, semester, and personal email", () => {
+  it("opens personal details via direct button and lets College Student edit only username and semester without personal email", () => {
     const { setUser } = renderSettings({
       role: "verifiedStudent",
       name: "Divy",
@@ -53,26 +57,23 @@ describe("Settings Personal tab role-based editing", () => {
       email: "divy@iitd.edu.in",
       collegeEmail: "divy@iitd.edu.in",
       university: "IIT Delhi",
-      personalEmail: "",
+      course: "B.Tech",
+      branch: "CSE",
+      graduatingYear: "2028",
       semester: "3",
     });
 
     expect(screen.getByLabelText("Username")).toBeInTheDocument();
     expect(screen.getByLabelText("Semester")).toBeInTheDocument();
-    expect(screen.getByLabelText("Personal email (optional)")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Personal email/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("University name")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Semester"), {
       target: { value: "5" },
     });
     expect(setUser).toHaveBeenCalledWith(
       expect.objectContaining({ semester: "5" })
-    );
-
-    fireEvent.change(screen.getByLabelText("Personal email (optional)"), {
-      target: { value: "divy@gmail.com" },
-    });
-    expect(setUser).toHaveBeenCalledWith(
-      expect.objectContaining({ personalEmail: "divy@gmail.com" })
     );
   });
 
@@ -86,9 +87,7 @@ describe("Settings Personal tab role-based editing", () => {
 
     expect(screen.getByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByLabelText("Semester")).not.toBeInTheDocument();
-    expect(
-      screen.queryByLabelText("Personal email (optional)")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Personal email/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Full name")).not.toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import './Login.css';
 
 const EDU_IN_EMAIL_RE = /^[^\s@<>]+@(?:[a-z0-9-]+\.)*edu\.in$/i;
+const GRADUATING_YEARS = ['2025', '2026', '2027', '2028', '2029', '2030', '2031', '2032', '2033'];
 const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 function checkGmailEmail(input, { optional = false } = {}) {
@@ -73,7 +74,9 @@ const EMPTY = {
   email: '',
   university: '',
   collegeEmail: '',
-  personalEmail: '',
+  branch: '',
+  course: '',
+  graduatingYear: '',
   semester: '',
 };
 
@@ -337,9 +340,6 @@ export default function Login({ onContinue }) {
           : 'Please verify your university email with an OTP before continuing.';
       }
 
-      newErrors.personalEmail = checkGmailEmail(form.elements.personalEmail, {
-        optional: true,
-      });
       newErrors.username = checkUsername(values.username);
     }
 
@@ -348,7 +348,6 @@ export default function Login({ onContinue }) {
     if (
       newErrors.email ||
       newErrors.collegeEmail ||
-      newErrors.personalEmail ||
       newErrors.username
     ) {
       return;
@@ -394,7 +393,9 @@ export default function Login({ onContinue }) {
         university: values.university.trim(),
         email: collegeEmail,
         collegeEmail,
-        personalEmail: values.personalEmail.trim(),
+        branch: values.branch.trim(),
+        course: values.course.trim(),
+        graduatingYear: values.graduatingYear,
         semester: values.semester,
         twoFactorVerified: true,
       });
@@ -409,7 +410,9 @@ export default function Login({ onContinue }) {
         ],
         ['University', values.university.trim()],
         ['University email', collegeEmail],
-        ['Personal email', values.personalEmail.trim() || 'Not set'],
+        ['Course', values.course.trim()],
+        ['Branch', values.branch.trim()],
+        ['Graduating year', values.graduatingYear],
         ['Semester', values.semester],
         ['Verification', '2-Step Verified'],
       ]);
@@ -859,41 +862,56 @@ export default function Login({ onContinue }) {
                         {renderOtpBlock('collegeEmail', values.collegeEmail)}
                       </div>
 
-                      <div
-                        className={`field${
-                          errors.personalEmail ? ' invalid' : ''
-                        }`}
-                      >
-                        <label htmlFor="personalEmail">
-                          Personal email (optional)
-                        </label>
+                      <div className="field">
+                        <label htmlFor="course">Course</label>
 
                         <input
-                          id="personalEmail"
-                          name="personalEmail"
-                          type="email"
-                          autoComplete="email"
-                          inputMode="email"
-                          placeholder="you@gmail.com (optional)"
-                          value={values.personalEmail}
-                          onChange={setEmail('personalEmail', (input) =>
-                            checkGmailEmail(input, { optional: true })
-                          )}
-                          onBlur={(e) => {
-                            setErrors({
-                              ...errors,
-                              personalEmail: checkGmailEmail(e.target, {
-                                optional: true,
-                              }),
-                            });
-                          }}
+                          id="course"
+                          name="course"
+                          type="text"
+                          maxLength={60}
+                          placeholder="e.g. B.Tech, BCA, MBA"
+                          required
+                          value={values.course}
+                          onChange={set('course')}
                         />
+                      </div>
 
-                        {errors.personalEmail && (
-                          <p className="err" role="alert">
-                            {errors.personalEmail}
-                          </p>
-                        )}
+                      <div className="field">
+                        <label htmlFor="branch">Branch</label>
+
+                        <input
+                          id="branch"
+                          name="branch"
+                          type="text"
+                          maxLength={60}
+                          placeholder="e.g. Computer Science (CSE)"
+                          required
+                          value={values.branch}
+                          onChange={set('branch')}
+                        />
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor="graduatingYear">Graduating year</label>
+
+                        <select
+                          id="graduatingYear"
+                          name="graduatingYear"
+                          required
+                          value={values.graduatingYear}
+                          onChange={set('graduatingYear')}
+                        >
+                          <option value="" disabled>
+                            Select graduating year
+                          </option>
+
+                          {GRADUATING_YEARS.map((year) => (
+                            <option key={year} value={year}>
+                              {year}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div className="field">

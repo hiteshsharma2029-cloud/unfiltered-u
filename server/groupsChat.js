@@ -115,8 +115,14 @@ export function attachGroupsChat(io) {
     name: displayNameFor(user),
     username: user.username || '',
     hasUsername: Boolean(user.username),
-    university: user.university || (user.role === 'reader' ? 'Prospective Student' : 'Chitkara University'),
-    branch: user.branch || (user.role === 'reader' ? 'New Student' : 'Verified Student'),
+    university:
+      user.university ||
+      (user.role === 'reader' ? 'Prospective Student' : 'College Student'),
+    branch:
+      user.branch ||
+      (user.role === 'reader' ? 'New Student' : ''),
+    course: user.course || '',
+    graduatingYear: user.graduatingYear || '',
     semester: user.semester || '',
     online: isOnline(user.email),
   });
@@ -329,6 +335,63 @@ export function attachGroupsChat(io) {
     return store.rooms[roomId];
   };
 
+  const cancelRequestForEmail = (rawEmail, requestId) => {
+    const email = normalizeEmail(rawEmail);
+    const id = String(requestId || '');
+    const idx = store.requests.findIndex(
+      (r) => r.id === id && r.status === 'pending' && r.fromEmail === email
+    );
+    if (idx === -1) {
+      return { ok: false, message: 'Request not found.' };
+    }
+    const [removed] = store.requests.splice(idx, 1);
+    saveStore(store);
+    emitStateToUser(email);
+    emitStateToUser(removed.toEmail);
+    return { ok: true };
+  };
+
+  const removeSavedRoomForEmail = (rawEmail, rawRoomId) => {
+    const email = normalizeEmail(rawEmail);
+    const roomId = String(rawRoomId || '');
+    const room = store.rooms[roomId];
+    if (!room || !Array.isArray(room.members) || !room.members.includes(email)) {
+      return { ok: false, message: 'Saved group not found.' };
+    }
+
+    const previousMembers = [...room.members];
+
+    if ((room.type || 'dm') === 'dm') {
+      for (const memberEmail of previousMembers) {
+        leaveRoomForUserSockets(memberEmail, roomId);
+      }
+      delete store.rooms[roomId];
+      delete store.messages[roomId];
+      store.requests = store.requests.filter(
+        (r) =>
+          !(
+            (r.type || 'dm') === 'dm' &&
+            previousMembers.includes(r.fromEmail) &&
+            previousMembers.includes(r.toEmail)
+          )
+      );
+    } else {
+      room.members = room.members.filter((m) => m !== email);
+      leaveRoomForUserSockets(email, roomId);
+      if (room.members.length === 0) {
+        delete store.rooms[roomId];
+        delete store.messages[roomId];
+        store.requests = store.requests.filter((r) => r.roomId !== roomId);
+      }
+    }
+
+    saveStore(store);
+    for (const memberEmail of previousMembers) {
+      emitStateToUser(memberEmail);
+    }
+    return { ok: true, roomId };
+  };
+
   io.use((socket, next) => {
     const auth = socket.handshake.auth || {};
     const email = normalizeEmail(auth.email);
@@ -345,10 +408,12 @@ export function attachGroupsChat(io) {
       username: cleanUsername(auth.username),
       university:
         cleanText(auth.university, 80) ||
-        (role === 'reader' ? 'Prospective Student' : 'Chitkara University'),
+        (role === 'reader' ? 'Prospective Student' : 'College Student'),
       branch:
         cleanText(auth.branch, 60) ||
-        (role === 'reader' ? 'New Student' : 'Verified Student'),
+        (role === 'reader' ? 'New Student' : ''),
+      course: cleanText(auth.course, 60),
+      graduatingYear: cleanText(auth.graduatingYear, 10),
       semester: cleanText(auth.semester, 10),
     };
     return next();
@@ -666,18 +731,7 @@ export function attachGroupsChat(io) {
     });
 
     socket.on('groups:request:cancel', (payload, ack) => {
-      const requestId = String(payload?.requestId || '');
-      const idx = store.requests.findIndex(
-        (r) => r.id === requestId && r.status === 'pending' && r.fromEmail === email
-      );
-      if (idx === -1) {
-        return ack?.({ ok: false, message: 'Request not found.' });
-      }
-      const [removed] = store.requests.splice(idx, 1);
-      saveStore(store);
-      emitStateToUser(email);
-      emitStateToUser(removed.toEmail);
-      return ack?.({ ok: true });
+      return ack?.(cancelRequestForEmail(email, payload?.requestId));
     });
 
     socket.on('groups:request:respond', (payload, ack) => {
@@ -726,43 +780,7 @@ export function attachGroupsChat(io) {
     });
 
     socket.on('groups:saved:remove', (payload, ack) => {
-      const roomId = String(payload?.roomId || '');
-      const room = store.rooms[roomId];
-      if (!room || !Array.isArray(room.members) || !room.members.includes(email)) {
-        return ack?.({ ok: false, message: 'Saved group not found.' });
-      }
-
-      const previousMembers = [...room.members];
-
-      if ((room.type || 'dm') === 'dm') {
-        for (const memberEmail of previousMembers) {
-          leaveRoomForUserSockets(memberEmail, roomId);
-        }
-        delete store.rooms[roomId];
-        delete store.messages[roomId];
-        store.requests = store.requests.filter(
-          (r) =>
-            !(
-              (r.type || 'dm') === 'dm' &&
-              previousMembers.includes(r.fromEmail) &&
-              previousMembers.includes(r.toEmail)
-            )
-        );
-      } else {
-        room.members = room.members.filter((m) => m !== email);
-        leaveRoomForUserSockets(email, roomId);
-        if (room.members.length === 0) {
-          delete store.rooms[roomId];
-          delete store.messages[roomId];
-          store.requests = store.requests.filter((r) => r.roomId !== roomId);
-        }
-      }
-
-      saveStore(store);
-      for (const memberEmail of previousMembers) {
-        emitStateToUser(memberEmail);
-      }
-      return ack?.({ ok: true, roomId });
+      return ack?.(removeSavedRoomForEmail(email, payload?.roomId));
     });
 
     socket.on('groups:chat:history', (payload, ack) => {
@@ -854,5 +872,10 @@ export function attachGroupsChat(io) {
     });
   });
 
-  return { isUsernameTaken, cleanUsername };
+  return {
+    isUsernameTaken,
+    cleanUsername,
+    removeSavedRoomForEmail,
+    cancelRequestForEmail,
+  };
 }

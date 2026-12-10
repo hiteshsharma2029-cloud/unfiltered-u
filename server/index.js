@@ -357,7 +357,32 @@ const io = new Server(httpServer, {
     credentials: true,
   },
 });
-const { isUsernameTaken, cleanUsername } = attachGroupsChat(io);
+const {
+  isUsernameTaken,
+  cleanUsername,
+  removeSavedRoomForEmail,
+  cancelRequestForEmail,
+} = attachGroupsChat(io);
+
+app.post('/api/groups/saved/remove', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const roomId = String(req.body?.roomId || '').trim();
+  if (!isValidEmail(email) || !roomId) {
+    return res.status(400).json({ ok: false, message: 'Invalid request.' });
+  }
+  const result = removeSavedRoomForEmail(email, roomId);
+  return res.status(result.ok ? 200 : 404).json(result);
+});
+
+app.post('/api/groups/request/cancel', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const requestId = String(req.body?.requestId || '').trim();
+  if (!isValidEmail(email) || !requestId) {
+    return res.status(400).json({ ok: false, message: 'Invalid request.' });
+  }
+  const result = cancelRequestForEmail(email, requestId);
+  return res.status(result.ok ? 200 : 404).json(result);
+});
 
 app.get('/api/username/check', (req, res) => {
   const raw = String(req.query?.username || '');
