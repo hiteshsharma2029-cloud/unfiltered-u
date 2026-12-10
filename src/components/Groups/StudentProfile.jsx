@@ -7,6 +7,7 @@ export default function StudentProfile({
   alreadyConnected,
   onSend,
   onOpenChat,
+  onRemoveContact,
   onBack,
 }) {
   const roleLabel =
@@ -54,14 +55,27 @@ export default function StudentProfile({
 
       <div className="g-profile-actions">
         {alreadyConnected ? (
-          <Button
-            type="button"
-            size="small"
-            className="g-accept-btn"
-            onClick={() => onOpenChat(profile)}
-          >
-            Open private chat with {profile.name}
-          </Button>
+          <div className="g-req-actions">
+            <Button
+              type="button"
+              size="small"
+              className="g-accept-btn"
+              onClick={() => onOpenChat(profile)}
+            >
+              Open private chat with {profile.name}
+            </Button>
+            {onRemoveContact && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                className="g-remove"
+                onClick={() => onRemoveContact(profile)}
+              >
+                Remove contact
+              </Button>
+            )}
+          </div>
         ) : (
           <Button
             type="button"

@@ -11,6 +11,7 @@ export default function GroupChat({
   messages,
   typingName,
   onBack,
+  onRemoveRoom,
   onSendMessage,
   onInviteMember,
   onTypingChange,
@@ -23,7 +24,7 @@ export default function GroupChat({
   const typingTimeoutRef = useRef(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    bottomRef.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [messages.length, typingName]);
 
   useEffect(() => {
@@ -77,18 +78,34 @@ export default function GroupChat({
   return (
     <div className="g-chat">
       <div className="g-chat-head">
-        <Button
-          type="button"
-          variant="ghost"
-          size="small"
-          className="g-back"
-          onClick={onBack}
-        >
-          <Icon2 size={16} stroke={2}>
-            <path d="M15 5l-7 7 7 7" />
-          </Icon2>
-          Back to groups
-        </Button>
+        <div className="g-chat-head-actions">
+          <Button
+            type="button"
+            variant="ghost"
+            size="small"
+            className="g-back"
+            onClick={onBack}
+          >
+            <Icon2 size={16} stroke={2}>
+              <path d="M15 5l-7 7 7 7" />
+            </Icon2>
+            Back to groups
+          </Button>
+          {onRemoveRoom && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              className="g-remove"
+              onClick={() => onRemoveRoom(room)}
+            >
+              <Icon2 size={15} stroke={2.2}>
+                <path d="M6 6l12 12M18 6L6 18" />
+              </Icon2>
+              {isGroup ? "Remove group" : "Remove chat"}
+            </Button>
+          )}
+        </div>
 
         <div className="g-chat-peer">
           <Identicon id={peer.id} size={42} />
@@ -147,6 +164,19 @@ export default function GroupChat({
           />
         ) : (
           messages.map((msg) => {
+            if (msg.type === "system") {
+              return (
+                <div
+                  key={msg.id}
+                  className="g-msg-system"
+                  role="status"
+                >
+                  <span>{msg.text}</span>
+                  <small>{formatTime(msg.createdAt)}</small>
+                </div>
+              );
+            }
+
             const isMe =
               String(msg.senderEmail || "").toLowerCase() ===
               String(currentUserEmail || "").toLowerCase();

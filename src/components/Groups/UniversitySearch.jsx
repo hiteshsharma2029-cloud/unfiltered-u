@@ -13,12 +13,13 @@ export default function UniversitySearch({
   sent,
   saved,
   connected,
+  initialCreateOpen = false,
   onSend,
   onCreateGroup,
   onOpenChat,
   onSeeProfile,
 }) {
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(initialCreateOpen);
   const [groupName, setGroupName] = useState("");
   const [groupTopic, setGroupTopic] = useState("");
   const [selectedEmails, setSelectedEmails] = useState([]);

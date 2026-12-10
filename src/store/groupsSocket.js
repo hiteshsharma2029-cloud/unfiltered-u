@@ -100,7 +100,10 @@ export function syncGroupsSocket(user) {
   });
 }
 
-export function emitProfileUpdate(username) {
+export function emitProfileUpdate(
+  username,
+  { notifyChats = false, name, university, semester } = {}
+) {
   return new Promise((resolve) => {
     if (!activeSocket || !activeSocket.connected) {
       resolve({ ok: true, localOnly: true });
@@ -113,11 +116,15 @@ export function emitProfileUpdate(username) {
         resolve({ ok: true, timedOut: true });
       }
     }, 1500);
-    activeSocket.emit("groups:profile:update", { username }, (resp) => {
+    const payload = { username, notifyChats: Boolean(notifyChats) };
+    if (typeof name === "string") payload.name = name;
+    if (typeof university === "string") payload.university = university;
+    if (typeof semester === "string") payload.semester = semester;
+    activeSocket.emit("groups:profile:update", payload, (resp) => {
       if (!settled) {
         settled = true;
         window.clearTimeout(timer);
-        resolve(resp || { ok: false, message: "Could not update username." });
+        resolve(resp || { ok: false, message: "Could not update profile." });
       }
     });
   });
@@ -183,6 +190,32 @@ export function emitGroupRequestRespond(requestId, action) {
     }
     activeSocket.emit("groups:request:respond", { requestId, action }, (resp) => {
       resolve(resp || { ok: false, message: "Could not update request." });
+    });
+  });
+}
+
+export function emitRemoveSavedGroup(roomId) {
+  return new Promise((resolve) => {
+    if (!activeSocket || !activeSocket.connected) {
+      resolve({ ok: false, message: "Connecting to server — try again in a moment." });
+      return;
+    }
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve({
+          ok: false,
+          message: "Server did not respond — please restart npm run server and try again.",
+        });
+      }
+    }, 2500);
+    activeSocket.emit("groups:saved:remove", { roomId }, (resp) => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(resp || { ok: false, message: "Could not remove saved group." });
+      }
     });
   });
 }

@@ -1,24 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import './Login.css';
 
-const DOMAIN = '@chitkara.edu.in';
+const EDU_IN_EMAIL_RE = /^[^\s@<>]+@(?:[a-z0-9-]+\.)*edu\.in$/i;
 const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
 
-function isInStudentList(email, students) {
-  const wanted = email.trim().toLowerCase();
-
-  return students.some(
-    (student) =>
-      student &&
-      typeof student.email === 'string' &&
-      student.email.trim().toLowerCase() === wanted
-  );
-}
-
-function checkGmailEmail(input) {
+function checkGmailEmail(input, { optional = false } = {}) {
   const email = input.value.trim();
 
-  if (email === '') return 'Enter your email';
+  if (email === '') return optional ? '' : 'Enter your email';
 
   if (!/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(email)) {
     return 'Enter a valid Gmail address, e.g. name@gmail.com';
@@ -27,29 +16,55 @@ function checkGmailEmail(input) {
   return '';
 }
 
-function checkUniversityEmail(input, students) {
-  if (input.value.trim() === '') return 'Enter your university email';
+function checkUniversityEmail(input) {
+  const email = input.value.trim();
+  if (email === '') return 'Enter your university email';
 
   if (!input.checkValidity()) return 'Enter a valid university email';
 
-  if (!input.value.trim().toLowerCase().endsWith(DOMAIN)) {
-    return 'Use your @chitkara.edu.in email';
-  }
-
-  if (!isInStudentList(input.value, students)) {
-    return 'Email does not exist';
+  if (!EDU_IN_EMAIL_RE.test(email)) {
+    return 'Use a college email ending with @edu.in or .edu.in';
   }
 
   return '';
 }
 
 function checkUsername(value) {
-  const clean = String(value || '').trim();
+  const clean = String(value || '').trim().replace(/^@+/, '');
   if (clean === '') return '';
-  if (!/^[a-z0-9_]{3,20}$/i.test(clean)) {
-    return 'Use 3–20 letters, numbers or underscores.';
+  if (clean.length > 20) {
+    return 'Username must be 20 characters or fewer.';
+  }
+  if (/[<>]/.test(clean)) {
+    return 'Username cannot contain < or >.';
   }
   return '';
+}
+
+function makeRandomSuffix() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function generateRandomUsername(suffix = makeRandomSuffix()) {
+  return `user_${suffix}`;
+}
+
+async function checkUsernameAvailability(username, email = '') {
+  const params = new URLSearchParams({ username });
+  if (email) params.set('email', email);
+  try {
+    const response = await fetch(`/api/username/check?${params.toString()}`);
+    const data = await response.json().catch(() => null);
+    if (data && typeof data.available === 'boolean') {
+      return {
+        available: data.available,
+        message: data.message || '',
+      };
+    }
+    return { available: true, message: '' };
+  } catch {
+    return { available: true, message: '' };
+  }
 }
 
 const EMPTY = {
@@ -97,10 +112,8 @@ export default function Login({ onContinue }) {
   const [errors, setErrors] = useState({});
   const [submitted, setSubmitted] = useState(null);
   const [loginResult, setLoginResult] = useState(null);
-
-  const [students, setStudents] = useState([]);
-  const [studentsLoaded, setStudentsLoaded] = useState(false);
-  const [studentsLoadError, setStudentsLoadError] = useState(false);
+  const [generatedNotice, setGeneratedNotice] = useState('');
+  const [checkingUsername, setCheckingUsername] = useState(false);
 
   const [otp, setOtp] = useState({
     email: emptyOtpState(),
@@ -113,26 +126,6 @@ export default function Login({ onContinue }) {
     return () => {
       Object.values(timers).forEach(clearInterval);
     };
-  }, []);
-
-  useEffect(() => {
-    fetch('/students.json')
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error('Unable to load student records');
-        }
-
-        return response.json();
-      })
-      .then((data) => {
-        setStudents(Array.isArray(data.students) ? data.students : []);
-        setStudentsLoaded(true);
-        setStudentsLoadError(false);
-      })
-      .catch(() => {
-        setStudentsLoaded(false);
-        setStudentsLoadError(true);
-      });
   }, []);
 
   const clearTimers = () => {
@@ -159,6 +152,7 @@ export default function Login({ onContinue }) {
   const switchMode = (next) => {
     setMode(next);
     setErrors({});
+    setGeneratedNotice('');
     setOtp({
       email: emptyOtpState(),
       collegeEmail: emptyOtpState(),
@@ -171,21 +165,11 @@ export default function Login({ onContinue }) {
     if (!cleanEmail) return;
 
     if (fieldKey === 'collegeEmail') {
-      if (!studentsLoaded) {
+      if (!EDU_IN_EMAIL_RE.test(cleanEmail)) {
         setErrors((prev) => ({
           ...prev,
-          collegeEmail: studentsLoadError
-            ? 'Unable to load student records. Refresh the page and try again.'
-            : 'Student records are still loading. Please try again.',
+          collegeEmail: 'Use a college email ending with @edu.in or .edu.in',
         }));
-        return;
-      }
-      if (!cleanEmail.toLowerCase().endsWith(DOMAIN)) {
-        setErrors((prev) => ({ ...prev, collegeEmail: 'Use your @chitkara.edu.in email' }));
-        return;
-      }
-      if (!isInStudentList(cleanEmail, students)) {
-        setErrors((prev) => ({ ...prev, collegeEmail: 'Email does not exist' }));
         return;
       }
     }
@@ -309,13 +293,35 @@ export default function Login({ onContinue }) {
     }
   };
 
-  const onSubmit = (e) => {
+  const findUniqueRandomUsername = async (email = '') => {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const candidate = generateRandomUsername();
+      const res = await checkUsernameAvailability(candidate, email);
+      if (res.available) return candidate;
+    }
+    return generateRandomUsername();
+  };
+
+  const applyRandomUsername = async () => {
+    const targetEmail =
+      mode === 'college' ? values.collegeEmail.trim() : values.email.trim();
+    const generated = await findUniqueRandomUsername(targetEmail);
+    setValues((prev) => ({
+      ...prev,
+      username: generated,
+    }));
+    setErrors((prev) => ({ ...prev, username: '' }));
+    setGeneratedNotice(generated);
+  };
+
+  const onSubmit = async (e) => {
     e.preventDefault();
 
     const form = e.target;
     const newErrors = {};
 
     if (mode === 'new') {
+      newErrors.username = checkUsername(values.username);
       newErrors.email = checkGmailEmail(form.elements.email);
       if (!newErrors.email && !otp.email.verified) {
         newErrors.email = otp.email.sent
@@ -323,11 +329,7 @@ export default function Login({ onContinue }) {
           : 'Please verify your email with an OTP before continuing.';
       }
     } else {
-      newErrors.collegeEmail = studentsLoaded
-        ? checkUniversityEmail(form.elements.collegeEmail, students)
-        : studentsLoadError
-          ? 'Unable to load student records. Refresh the page and try again.'
-          : 'Student records are still loading. Please try again.';
+      newErrors.collegeEmail = checkUniversityEmail(form.elements.collegeEmail);
 
       if (!newErrors.collegeEmail && !otp.collegeEmail.verified) {
         newErrors.collegeEmail = otp.collegeEmail.sent
@@ -335,7 +337,9 @@ export default function Login({ onContinue }) {
           : 'Please verify your university email with an OTP before continuing.';
       }
 
-      newErrors.personalEmail = checkGmailEmail(form.elements.personalEmail);
+      newErrors.personalEmail = checkGmailEmail(form.elements.personalEmail, {
+        optional: true,
+      });
       newErrors.username = checkUsername(values.username);
     }
 
@@ -355,9 +359,33 @@ export default function Login({ onContinue }) {
       return;
     }
 
+    const targetEmail =
+      mode === 'college' ? values.collegeEmail.trim() : values.email.trim();
+    const enteredUsername = values.username.trim().replace(/^@+/, '');
+
+    if (enteredUsername) {
+      setCheckingUsername(true);
+      const uniqueness = await checkUsernameAvailability(
+        enteredUsername,
+        targetEmail
+      );
+      setCheckingUsername(false);
+      if (!uniqueness.available) {
+        setErrors((prev) => ({
+          ...prev,
+          username:
+            uniqueness.message ||
+            `Username "@${enteredUsername}" is already taken. Please choose another one.`,
+        }));
+        return;
+      }
+    }
+
+    const username =
+      enteredUsername || (await findUniqueRandomUsername(targetEmail));
+
     if (mode === 'college') {
       const collegeEmail = values.collegeEmail.trim().toLowerCase();
-      const username = values.username.trim().toLowerCase();
 
       setLoginResult({
         role: 'verifiedStudent',
@@ -373,10 +401,15 @@ export default function Login({ onContinue }) {
 
       setSubmitted([
         ['Name', values.name.trim()],
-        ['Username', username ? `@${username}` : 'Not set (name visible)'],
+        [
+          'Username',
+          enteredUsername
+            ? `@${username}`
+            : `@${username} (auto-generated)`,
+        ],
         ['University', values.university.trim()],
         ['University email', collegeEmail],
-        ['Personal email', values.personalEmail.trim()],
+        ['Personal email', values.personalEmail.trim() || 'Not set'],
         ['Semester', values.semester],
         ['Verification', '2-Step Verified'],
       ]);
@@ -384,12 +417,19 @@ export default function Login({ onContinue }) {
       setLoginResult({
         role: 'reader',
         name: values.name.trim(),
+        username,
         email: values.email.trim(),
         twoFactorVerified: true,
       });
 
       setSubmitted([
         ['Name', values.name.trim()],
+        [
+          'Username',
+          enteredUsername
+            ? `@${username}`
+            : `@${username} (auto-generated)`,
+        ],
         ['Email', values.email.trim()],
         ['Verification', '2-Step Verified'],
       ]);
@@ -401,6 +441,7 @@ export default function Login({ onContinue }) {
     setErrors({});
     setSubmitted(null);
     setLoginResult(null);
+    setGeneratedNotice('');
     setOtp({
       email: emptyOtpState(),
       collegeEmail: emptyOtpState(),
@@ -470,6 +511,12 @@ export default function Login({ onContinue }) {
         {state.sent && !state.verified && !state.error && (
           <p className="otp-info">
             OTP sent — check your inbox. Expires in 5 minutes.
+          </p>
+        )}
+
+        {!state.verified && (
+          <p className="otp-info">
+            Note: Check your Junk or Spam folder in Gmail if you do not see the OTP.
           </p>
         )}
 
@@ -621,6 +668,94 @@ export default function Login({ onContinue }) {
                     />
                   </div>
 
+                  <div
+                    className={`field${errors.username ? ' invalid' : ''}`}
+                  >
+                    <label htmlFor="username">Username (optional)</label>
+
+                    <div className="username-row">
+                      <input
+                        id="username"
+                        name="username"
+                        type="text"
+                        autoComplete="username"
+                        spellCheck="false"
+                        maxLength={20}
+                        placeholder={
+                          mode === 'new'
+                            ? 'e.g. curious_fresher'
+                            : 'e.g. quiet_senior'
+                        }
+                        value={values.username}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setValues({ ...values, username: val });
+                          setGeneratedNotice('');
+                          setErrors({
+                            ...errors,
+                            username: checkUsername(val),
+                          });
+                        }}
+                        onBlur={async (e) => {
+                          const clean = e.target.value.trim().replace(/^@+/, '');
+                          if (!clean || checkUsername(clean)) return;
+                          const targetEmail =
+                            mode === 'college'
+                              ? values.collegeEmail.trim()
+                              : values.email.trim();
+                          const uniqueness = await checkUsernameAvailability(
+                            clean,
+                            targetEmail
+                          );
+                          if (!uniqueness.available) {
+                            setErrors((prev) => ({
+                              ...prev,
+                              username:
+                                uniqueness.message ||
+                                `Username "@${clean}" is already taken. Please choose another one.`,
+                            }));
+                          }
+                        }}
+                      />
+
+                      <button
+                        type="button"
+                        className="otp-send-btn"
+                        onClick={applyRandomUsername}
+                      >
+                        Generate
+                      </button>
+                    </div>
+
+                    {errors.username && (
+                      <p className="err" role="alert">
+                        {errors.username}
+                      </p>
+                    )}
+
+                    {generatedNotice && (
+                      <p className="otp-info" role="status">
+                        Random username <code>@{generatedNotice}</code> generated.
+                      </p>
+                    )}
+
+                    {mode === 'college' && (
+                      <p className="uu-privacy-warn" role="note">
+                        Warning: Do not enter your real name or personal
+                        details in your username that may recognise your
+                        identity. If left blank, a random username will be
+                        generated.
+                      </p>
+                    )}
+
+                    {mode === 'new' && (
+                      <p className="otp-info">
+                        Optional — enter any unique username up to 20 characters,
+                        click Generate, or leave blank to auto-generate one.
+                      </p>
+                    )}
+                  </div>
+
                   {mode === 'new' && (
                     <div
                       className={`field${errors.email ? ' invalid' : ''}`}
@@ -662,49 +797,6 @@ export default function Login({ onContinue }) {
 
                   {mode === 'college' && (
                     <>
-                      <div
-                        className={`field${errors.username ? ' invalid' : ''}`}
-                      >
-                        <label htmlFor="username">
-                          Username (optional)
-                        </label>
-
-                        <input
-                          id="username"
-                          name="username"
-                          type="text"
-                          autoComplete="username"
-                          autoCapitalize="off"
-                          spellCheck="false"
-                          maxLength={20}
-                          placeholder="e.g. quiet_senior"
-                          value={values.username}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setValues({ ...values, username: val });
-                            setErrors({
-                              ...errors,
-                              username: checkUsername(val),
-                            });
-                          }}
-                        />
-
-                        {errors.username && (
-                          <p className="err" role="alert">
-                            {errors.username}
-                          </p>
-                        )}
-
-                        {!values.username.trim() && (
-                          <p className="uu-privacy-warn" role="note">
-                            If you do not enter a username, your personal
-                            details with your real name will be shown to
-                            others — sharing them is your responsibility, not
-                            ours.
-                          </p>
-                        )}
-                      </div>
-
                       <div className="field">
                         <label htmlFor="university">
                           University name
@@ -738,19 +830,11 @@ export default function Login({ onContinue }) {
                           inputMode="email"
                           autoComplete="off"
                           spellCheck="false"
-                          placeholder="abcd0614.becse25@chitkara.edu.in"
+                          placeholder="name@college.edu.in"
                           required
                           value={values.collegeEmail}
                           onChange={(e) => {
-                            setEmail(
-                              'collegeEmail',
-                              (input) =>
-                                studentsLoaded
-                                  ? checkUniversityEmail(input, students)
-                                  : studentsLoadError
-                                    ? 'Unable to load student records. Refresh the page and try again.'
-                                    : 'Student records are still loading. Please try again.'
-                            )(e);
+                            setEmail('collegeEmail', checkUniversityEmail)(e);
                             setOtp((prev) => ({
                               ...prev,
                               collegeEmail: emptyOtpState(),
@@ -760,11 +844,7 @@ export default function Login({ onContinue }) {
                             if (e.target.value !== '') {
                               setErrors({
                                 ...errors,
-                                collegeEmail: studentsLoaded
-                                  ? checkUniversityEmail(e.target, students)
-                                  : studentsLoadError
-                                    ? 'Unable to load student records. Refresh the page and try again.'
-                                    : 'Student records are still loading. Please try again.',
+                                collegeEmail: checkUniversityEmail(e.target),
                               });
                             }
                           }}
@@ -785,7 +865,7 @@ export default function Login({ onContinue }) {
                         }`}
                       >
                         <label htmlFor="personalEmail">
-                          Personal email
+                          Personal email (optional)
                         </label>
 
                         <input
@@ -794,17 +874,18 @@ export default function Login({ onContinue }) {
                           type="email"
                           autoComplete="email"
                           inputMode="email"
-                          placeholder="you@example.com"
-                          required
+                          placeholder="you@gmail.com (optional)"
                           value={values.personalEmail}
-                          onChange={setEmail('personalEmail', checkGmailEmail)}
+                          onChange={setEmail('personalEmail', (input) =>
+                            checkGmailEmail(input, { optional: true })
+                          )}
                           onBlur={(e) => {
-                            if (e.target.value !== '') {
-                              setErrors({
-                                ...errors,
-                                personalEmail: checkGmailEmail(e.target),
-                              });
-                            }
+                            setErrors({
+                              ...errors,
+                              personalEmail: checkGmailEmail(e.target, {
+                                optional: true,
+                              }),
+                            });
                           }}
                         />
 
@@ -840,8 +921,12 @@ export default function Login({ onContinue }) {
                   )}
                 </div>
 
-                <button type="submit" className="submit">
-                  Continue
+                <button
+                  type="submit"
+                  className="submit"
+                  disabled={checkingUsername}
+                >
+                  {checkingUsername ? 'Checking…' : 'Continue'}
                 </button>
               </form>
             </>
@@ -851,3 +936,4 @@ export default function Login({ onContinue }) {
     </main>
   );
 }
+//yuipoiu

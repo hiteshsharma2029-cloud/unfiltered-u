@@ -209,9 +209,97 @@ function NavItem({ item, active, onSelect, user, badgeCount = 0 }) {
   );
 }
 
+function UserDetailsModal({ user, onClose, onLogout }) {
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const roleLabel =
+    user.role === "verifiedStudent" ? "College Student" : "New Student";
+  const primaryEmail = user.collegeEmail || user.email || "Not set";
+  const rows = [
+    ["Username", user.username ? `@${user.username}` : "Not set"],
+    ["Name", user.name || "Not set"],
+    ["Role", roleLabel],
+    ["Email", primaryEmail],
+    ...(user.university ? [["University", user.university]] : []),
+    ...(user.personalEmail ? [["Personal email", user.personalEmail]] : []),
+    ...(user.semester ? [["Semester", `Semester ${user.semester}`]] : []),
+    ...(user.twoFactorVerified ? [["Verification", "2-Step Verified"]] : []),
+  ];
+
+  return (
+    <div
+      className="uu-nav-modal-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="uu-nav-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="uu-account-modal-title"
+      >
+        <div className="uu-nav-modal-head">
+          <div>
+            <p className="uu-nav-modal-kicker">Signed in</p>
+            <h2 id="uu-account-modal-title">
+              {user.username ? `@${user.username}` : user.name || "Your account"}
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="uu-nav-modal-close"
+            onClick={onClose}
+            aria-label="Close account details"
+          >
+            ✕
+          </button>
+        </div>
+
+        <dl className="uu-nav-modal-list">
+          {rows.map(([label, value]) => (
+            <div key={label} className="uu-nav-modal-row">
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="uu-nav-modal-actions">
+          <button
+            type="button"
+            className="uu-nav-modal-btn secondary"
+            onClick={onClose}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            className="uu-nav-modal-btn danger"
+            onClick={() => {
+              onClose();
+              onLogout();
+            }}
+          >
+            Log out
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Navbar() {
   const navigation = useContext(NavContext);
   const [hidden, setHidden] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   if (!navigation) {
     throw new Error(
@@ -219,10 +307,27 @@ export default function Navbar() {
     );
   }
 
-  const { active, navigate, user } = navigation;
+  const { active, navigate, user, logout } = navigation;
   const groupsAlertCount = useSelector(
     (state) => state.app.groups.received.length + state.app.groups.unreadCount
   );
+
+  const visibleItems = user
+    ? NAV_ITEMS.filter((item) => item.id !== "login")
+    : NAV_ITEMS;
+
+  const displayHandle = user?.username
+    ? `@${user.username}`
+    : user?.name || "Account";
+  const displayMeta = user
+    ? [
+        user.name && user.username ? user.name : null,
+        user.role === "verifiedStudent" ? "College Student" : "New Student",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const avatarChar = (user?.username || user?.name || "U")[0].toUpperCase();
 
   return (
     <>
@@ -250,7 +355,7 @@ export default function Navbar() {
 
           <nav aria-label="Main navigation">
             <ul className="nav-list">
-              {NAV_ITEMS.map((item) => (
+              {visibleItems.map((item) => (
                 <NavItem
                   key={item.id}
                   item={item}
@@ -260,10 +365,39 @@ export default function Navbar() {
                   badgeCount={item.id === "groups" ? groupsAlertCount : 0}
                 />
               ))}
+
+              {user && (
+                <li className="nav-li">
+                  <button
+                    type="button"
+                    className="nav-user-pill"
+                    onClick={() => setAccountOpen(true)}
+                    aria-haspopup="dialog"
+                    aria-expanded={accountOpen}
+                    aria-label={`Account details for ${displayHandle}`}
+                  >
+                    <span className="nav-user-avatar" aria-hidden="true">
+                      {avatarChar}
+                    </span>
+                    <span className="nav-user-text">
+                      <span className="nav-user-handle">{displayHandle}</span>
+                      <span className="nav-user-meta">{displayMeta}</span>
+                    </span>
+                  </button>
+                </li>
+              )}
             </ul>
           </nav>
         </div>
       </header>
+
+      {user && accountOpen && (
+        <UserDetailsModal
+          user={user}
+          onClose={() => setAccountOpen(false)}
+          onLogout={logout}
+        />
+      )}
 
       <button
         type="button"

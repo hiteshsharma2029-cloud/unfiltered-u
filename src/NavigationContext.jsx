@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { NavContext } from "./components/Navbar/Nanbar.jsx";
 import {
@@ -15,23 +15,34 @@ export function NavigationProvider({ children }) {
   const active = useSelector((state) => state.app.active);
   const user = useSelector((state) => state.app.user);
   const groupsIntroSeen = useSelector((state) => state.app.groupsIntroSeen);
+  const [authModalSection, setAuthModalSection] = useState(null);
 
   useEffect(() => {
     syncGroupsSocket(user);
   }, [user]);
 
+  const closeAuthModal = useCallback(() => {
+    setAuthModalSection(null);
+  }, []);
+
   const navigate = useCallback(
     (pageId) => {
       if (pageId === "home" || pageId === "login") {
+        setAuthModalSection(null);
         dispatch(setActivePage(pageId));
         return;
       }
 
       if (!user) {
+        if (pageId === "reviews" || pageId === "groups") {
+          setAuthModalSection(pageId);
+          return;
+        }
         dispatch(setActivePage("login"));
         return;
       }
 
+      setAuthModalSection(null);
       dispatch(setActivePage(pageId));
     },
     [dispatch, user]
@@ -46,12 +57,14 @@ export function NavigationProvider({ children }) {
 
   const login = useCallback(
     (userData) => {
+      setAuthModalSection(null);
       dispatch(loginUser(userData));
     },
     [dispatch]
   );
 
   const logout = useCallback(() => {
+    setAuthModalSection(null);
     dispatch(logoutUser());
   }, [dispatch]);
 
@@ -69,6 +82,8 @@ export function NavigationProvider({ children }) {
       logout,
       groupsIntroSeen,
       markGroupsIntroSeen,
+      authModalSection,
+      closeAuthModal,
     }),
     [
       active,
@@ -79,6 +94,8 @@ export function NavigationProvider({ children }) {
       logout,
       groupsIntroSeen,
       markGroupsIntroSeen,
+      authModalSection,
+      closeAuthModal,
     ]
   );
 

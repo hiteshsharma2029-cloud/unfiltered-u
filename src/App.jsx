@@ -1,4 +1,4 @@
-import { Suspense, lazy, useContext, useLayoutEffect, useState } from "react";
+import { Suspense, lazy, useContext, useEffect, useLayoutEffect, useState } from "react";
 import Intro from "./Animation.jsx";
 
 import GlobalBackground from "./global/GlobalBackground";
@@ -109,6 +109,72 @@ function AccessNotice({ title, message, navigate, showLogin = true }) {
   );
 }
 
+function AuthRequiredModal({ section, onClose, onLogin }) {
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const sectionLabel = section === "reviews" ? "Reviews" : "Your groups";
+
+  return (
+    <div
+      className="uu-nav-modal-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="uu-nav-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="uu-auth-modal-title"
+      >
+        <div className="uu-nav-modal-head">
+          <div>
+            <p className="uu-nav-modal-kicker">Login required</p>
+            <h2 id="uu-auth-modal-title">Sign in to continue</h2>
+          </div>
+          <button
+            type="button"
+            className="uu-nav-modal-close"
+            onClick={onClose}
+            aria-label="Close login notice"
+          >
+            ✕
+          </button>
+        </div>
+
+        <p className="uu-nav-modal-body">
+          You cannot explore {sectionLabel} unless you are logged in. Please log
+          in as a new student or verified college student first.
+        </p>
+
+        <div className="uu-nav-modal-actions">
+          <button
+            type="button"
+            className="uu-nav-modal-btn secondary"
+            onClick={onClose}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            className="uu-nav-modal-btn primary"
+            onClick={onLogin}
+          >
+            Go to Login
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AppContent() {
   const {
     active,
@@ -117,6 +183,8 @@ function AppContent() {
     login,
     groupsIntroSeen,
     markGroupsIntroSeen,
+    authModalSection,
+    closeAuthModal,
   } = useContext(NavContext);
 
   useLayoutEffect(() => {
@@ -182,6 +250,11 @@ function AppContent() {
       page = <Home />;
   }
 
+  const blockedSection = !user
+    ? authModalSection ||
+      (active === "reviews" || active === "groups" ? active : null)
+    : null;
+
   return (
     <div className="uu-app-shell">
       <GlobalBackground />
@@ -191,6 +264,22 @@ function AppContent() {
       <div className="uu-page-content" key={active}>
         <Suspense fallback={<PageLoader />}>{page}</Suspense>
       </div>
+
+      {blockedSection && (
+        <AuthRequiredModal
+          section={blockedSection}
+          onClose={() => {
+            closeAuthModal();
+            if (active === "reviews" || active === "groups") {
+              navigate("home");
+            }
+          }}
+          onLogin={() => {
+            closeAuthModal();
+            navigate("login");
+          }}
+        />
+      )}
     </div>
   );
 }

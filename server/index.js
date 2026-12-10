@@ -5,10 +5,7 @@
  */
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import nodemailer from 'nodemailer';
 import { Server } from 'socket.io';
@@ -19,25 +16,8 @@ import {
   handleExternalSummary,
 } from './summaryService.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
 const cleanName = cleanUniversityName;
-
-const UNIVERSITY_DOMAIN = '@chitkara.edu.in';
-const recognizedStudentEmails = (() => {
-  try {
-    const file = path.join(__dirname, '..', 'public', 'students.json');
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const list = Array.isArray(data?.students) ? data.students : [];
-    return new Set(
-      list
-        .map((s) => String(s?.email || '').trim().toLowerCase())
-        .filter(Boolean)
-    );
-  } catch {
-    return new Set();
-  }
-})();
 
 /* ---------------- 2-step verification (6-digit OTP) ---------------- */
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -289,13 +269,6 @@ app.post('/api/otp/send', async (req, res) => {
   if (!isValidEmail(email)) {
     return res.status(400).json({ ok: false, error: 'invalid_email', message: 'Please provide a valid email address.' });
   }
-  if (
-    email.endsWith(UNIVERSITY_DOMAIN) &&
-    recognizedStudentEmails.size > 0 &&
-    !recognizedStudentEmails.has(email)
-  ) {
-    return res.status(404).json({ ok: false, error: 'email_not_found', message: 'Email does not exist' });
-  }
 
   const result = await issueOtpChallenge({ map: emailOtpChallenges, key: email, email, name });
   if (result.status !== 200) {
@@ -384,7 +357,30 @@ const io = new Server(httpServer, {
     credentials: true,
   },
 });
-attachGroupsChat(io);
+const { isUsernameTaken, cleanUsername } = attachGroupsChat(io);
+
+app.get('/api/username/check', (req, res) => {
+  const raw = String(req.query?.username || '');
+  const email = String(req.query?.email || '').trim().toLowerCase();
+  const clean = cleanUsername(raw);
+  if (!clean) {
+    return res.status(400).json({
+      available: false,
+      error: 'invalid_username',
+      message: 'Username must be 1–20 characters (no < or >).',
+    });
+  }
+  const taken = isUsernameTaken(clean, email);
+  return res.json({
+    available: !taken,
+    username: clean,
+    ...(taken
+      ? {
+          message: `Username "@${clean}" is already taken. Please choose another one.`,
+        }
+      : {}),
+  });
+});
 
 httpServer.listen(PORT, () => {
   const summary = getSummaryStatus();
