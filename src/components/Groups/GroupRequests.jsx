@@ -7,6 +7,8 @@ export default function GroupRequests({
   received = [],
   saved = [],
   onRemove,
+  onRemoveSaved,
+  onAddGroup,
   onRespond,
   onOpenRoom,
   formatTime,
@@ -14,58 +16,104 @@ export default function GroupRequests({
   if (tab === "saved") {
     if (saved.length === 0) {
       return (
-        <Empty
-          title="No saved groups yet."
-          text="Create a group or accept a private message invite to start chatting in real time."
-          icon="saved"
-        />
+        <div className="g-saved-empty">
+          <Empty
+            title="No saved groups yet."
+            text="Create a group or accept a private message invite to start chatting in real time."
+            icon="saved"
+          />
+          {onAddGroup && (
+            <Button
+              type="button"
+              size="small"
+              className="g-accept-btn"
+              onClick={onAddGroup}
+            >
+              + Add group
+            </Button>
+          )}
+        </div>
       );
     }
 
     return (
-      <ul className="g-sent" aria-live="polite">
-        {saved.map((room) => {
-          const isGroup = room.type === "group";
-          const title = isGroup ? room.name : room.peer.name;
-          const subtitle = room.lastMessage
-            ? `${room.lastMessage.senderName}: ${room.lastMessage.text}`
-            : isGroup
-              ? `Group · ${room.members?.length || 1} member${(room.members?.length || 1) === 1 ? "" : "s"}${room.topic ? ` · ${room.topic}` : ""}`
-              : `${room.peer.university}${room.peer.semester ? ` · Sem ${room.peer.semester}` : ""}`;
+      <>
+        {onAddGroup && (
+          <div className="g-saved-toolbar">
+            <Button
+              type="button"
+              size="small"
+              className="g-accept-btn"
+              onClick={onAddGroup}
+            >
+              + Add group
+            </Button>
+          </div>
+        )}
 
-          return (
-            <li key={room.roomId} className="g-sent-row">
-              <Identicon id={room.peer.id} size={46} />
-              <span className="g-card-id">
-                <span className="g-name-row">
-                  <span className="g-name-text">{title}</span>
-                  {isGroup && <span className="g-type-tag">Group</span>}
-                  <span
-                    className={`g-online-dot${room.peer.online ? " on" : ""}`}
-                    title={room.peer.online ? "Online" : "Offline"}
-                  />
+        <ul className="g-sent" aria-live="polite">
+          {saved.map((room) => {
+            const isGroup = room.type === "group";
+            const title = isGroup ? room.name : room.peer.name;
+            const subtitle = room.lastMessage
+              ? room.lastMessage.type === "system"
+                ? room.lastMessage.text
+                : `${room.lastMessage.senderName}: ${room.lastMessage.text}`
+              : isGroup
+                ? `Group · ${room.members?.length || 1} member${(room.members?.length || 1) === 1 ? "" : "s"}${room.topic ? ` · ${room.topic}` : ""}`
+                : `${room.peer.university}${room.peer.semester ? ` · Sem ${room.peer.semester}` : ""}`;
+
+            return (
+              <li key={room.roomId} className="g-sent-row">
+                <Identicon id={room.peer.id} size={46} />
+                <span className="g-card-id">
+                  <span className="g-name-row">
+                    <span className="g-name-text">{title}</span>
+                    {isGroup && <span className="g-type-tag">Group</span>}
+                    <span
+                      className={`g-online-dot${room.peer.online ? " on" : ""}`}
+                      title={room.peer.online ? "Online" : "Offline"}
+                    />
+                  </span>
+                  <small>{subtitle}</small>
                 </span>
-                <small>{subtitle}</small>
-              </span>
 
-              <span className="g-pending">
-                <small>
-                  {formatTime(room.lastMessage?.createdAt || room.createdAt)}
-                </small>
-              </span>
+                <span className="g-pending">
+                  <small>
+                    {formatTime(room.lastMessage?.createdAt || room.createdAt)}
+                  </small>
+                </span>
 
-              <Button
-                type="button"
-                size="small"
-                className="g-accept-btn"
-                onClick={() => onOpenRoom(room.roomId)}
-              >
-                Open chat
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+                <div className="g-req-actions">
+                  <Button
+                    type="button"
+                    size="small"
+                    className="g-accept-btn"
+                    onClick={() => onOpenRoom(room.roomId)}
+                  >
+                    Open chat
+                  </Button>
+                  {onRemoveSaved && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="small"
+                      className="g-remove"
+                      aria-label={`Remove ${title}`}
+                      onClick={() => onRemoveSaved(room)}
+                    >
+                      <Icon2 size={15} stroke={2.2}>
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </Icon2>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </>
     );
   }
 

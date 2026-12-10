@@ -43,7 +43,7 @@ export default function Review({ user: accessUser }) {
 
   const submit = async () => {
     if (!canWrite) {
-      setError("Only verified Chitkara students can submit reviews.");
+      setError("Only verified college students can submit reviews.");
       return;
     }
 
@@ -100,7 +100,7 @@ export default function Review({ user: accessUser }) {
           >
             <h2 style={{ margin: "0 0 8px" }}>Read-only access</h2>
             <p style={{ margin: 0, lineHeight: 1.65 }}>
-              You can read published reviews below. Only verified Chitkara
+              You can read published reviews below. Only verified college
               students can write and submit a review.
             </p>
           </section>

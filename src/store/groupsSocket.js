@@ -48,7 +48,10 @@ export function syncGroupsSocket(user) {
       username: user?.username || "",
       university:
         user?.university ||
-        (user?.role === "reader" ? "Prospective Student" : "Chitkara University"),
+        (user?.role === "reader" ? "Prospective Student" : "College Student"),
+      branch: user?.branch || "",
+      course: user?.course || "",
+      graduatingYear: user?.graduatingYear || "",
       semester: user?.semester || "",
     },
   });
@@ -100,7 +103,10 @@ export function syncGroupsSocket(user) {
   });
 }
 
-export function emitProfileUpdate(username) {
+export function emitProfileUpdate(
+  username,
+  { notifyChats = false, name, university, semester } = {}
+) {
   return new Promise((resolve) => {
     if (!activeSocket || !activeSocket.connected) {
       resolve({ ok: true, localOnly: true });
@@ -113,11 +119,15 @@ export function emitProfileUpdate(username) {
         resolve({ ok: true, timedOut: true });
       }
     }, 1500);
-    activeSocket.emit("groups:profile:update", { username }, (resp) => {
+    const payload = { username, notifyChats: Boolean(notifyChats) };
+    if (typeof name === "string") payload.name = name;
+    if (typeof university === "string") payload.university = university;
+    if (typeof semester === "string") payload.semester = semester;
+    activeSocket.emit("groups:profile:update", payload, (resp) => {
       if (!settled) {
         settled = true;
         window.clearTimeout(timer);
-        resolve(resp || { ok: false, message: "Could not update username." });
+        resolve(resp || { ok: false, message: "Could not update profile." });
       }
     });
   });
@@ -163,14 +173,49 @@ export function emitGroupRequestSend(toEmail) {
   });
 }
 
+async function postJsonFallback(url, body, fallbackMessage) {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => null);
+    if (data && typeof data.ok === "boolean") {
+      return data;
+    }
+    return { ok: false, message: fallbackMessage };
+  } catch {
+    return { ok: false, message: fallbackMessage };
+  }
+}
+
 export function emitGroupRequestCancel(requestId) {
   return new Promise((resolve) => {
-    if (!activeSocket) {
-      resolve({ ok: false });
+    const fallback = () =>
+      postJsonFallback(
+        "/api/groups/request/cancel",
+        { email: connectedEmail, requestId },
+        "Could not remove request."
+      );
+
+    if (!activeSocket || !activeSocket.connected) {
+      fallback().then(resolve);
       return;
     }
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        fallback().then(resolve);
+      }
+    }, 1800);
     activeSocket.emit("groups:request:cancel", { requestId }, (resp) => {
-      resolve(resp || { ok: false });
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(resp || { ok: false, message: "Could not remove request." });
+      }
     });
   });
 }
@@ -183,6 +228,36 @@ export function emitGroupRequestRespond(requestId, action) {
     }
     activeSocket.emit("groups:request:respond", { requestId, action }, (resp) => {
       resolve(resp || { ok: false, message: "Could not update request." });
+    });
+  });
+}
+
+export function emitRemoveSavedGroup(roomId) {
+  return new Promise((resolve) => {
+    const fallback = () =>
+      postJsonFallback(
+        "/api/groups/saved/remove",
+        { email: connectedEmail, roomId },
+        "Could not remove saved group."
+      );
+
+    if (!activeSocket || !activeSocket.connected) {
+      fallback().then(resolve);
+      return;
+    }
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        fallback().then(resolve);
+      }
+    }, 1800);
+    activeSocket.emit("groups:saved:remove", { roomId }, (resp) => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(resp || { ok: false, message: "Could not remove saved group." });
+      }
     });
   });
 }

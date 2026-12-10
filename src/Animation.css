@@ -70,30 +70,28 @@ body { font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; -we
 
 /* Tiny gap after the first U: let "U" + "nfiltered" read as UNFILTERED. */
 .mid {
-  display: flex;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: 0fr;
   flex: none;
-  overflow: hidden;
-  padding: .22em 0;
-  margin: -.22em 0;
-  width: 0;
-  transition: width var(--reveal) cubic-bezier(.76,0,.24,1);
+  transition: grid-template-columns var(--reveal) cubic-bezier(.76,0,.24,1);
 }
-.intro.s2 .mid { width: 3.8em; }
+.intro.s2 .mid { grid-template-columns: 1fr; }
 .mid-text {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
   white-space: pre;
   font-family: "Pacifico", "Brush Script MT", "Segoe Script", cursive;
   font-weight: 400;
   letter-spacing: 0;
-  padding: 0 .01em;
+  padding: .22em 0;
+  margin: -.22em 0;
   opacity: 0;
   transition: opacity 1.8s ease .5s;
 }
 .intro.s2 .mid-text { opacity: 1; }
 
-/* Keep a real word-space between "Unfiltered" and the final U. */
-.intro.s2 .u.r { margin-left: .16em; }
+/* Keep a balanced word-space between "Unfiltered" and the final U. */
+.intro.s2 .u.r { margin-left: .22em; }
 
 /* Glitch: flicker, torn slices, and red/cyan offsets */
 .fx { opacity: 0; pointer-events: none; text-shadow: none; }
@@ -209,8 +207,7 @@ body { font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; -we
 
 @media (max-width: 600px) {
   .tag { font-size: .95rem; --from: .36em; --to: .2em; }
-  .intro.s2 .mid { width: 3.7em; }
-  .intro.s2 .u.r { margin-left: .12em; }
+  .intro.s2 .u.r { margin-left: .18em; }
 }
 
 @media (prefers-reduced-motion: reduce) {

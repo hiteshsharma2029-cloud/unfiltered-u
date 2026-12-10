@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import reducer, {
   cacheExternalSummary,
   clearUnread,
@@ -6,11 +6,17 @@ import reducer, {
   loginUser,
   logoutUser,
   receiveChatMessage,
+  removeSavedRoom,
   setActivePage,
+  setActiveRoom,
   setGroupsSnapshot,
+  setUserProfile,
 } from "./appSlice.js";
 
 describe("appSlice Redux reducer", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
   it("logs a user in and clears state cleanly on logout", () => {
     const initial = reducer(undefined, { type: "@@INIT" });
     const loggedIn = reducer(
@@ -79,5 +85,57 @@ describe("appSlice Redux reducer", () => {
       cacheExternalSummary({ key: "chitkara university|hostels", result })
     );
     expect(next.summaryCache["chitkara university|hostels"]).toEqual(result);
+  });
+
+  it("persists user and updated username across page refreshes and clears on logout", async () => {
+    let state = reducer(undefined, { type: "@@INIT" });
+    state = reducer(
+      state,
+      loginUser({
+        name: "Hitesh",
+        username: "hitesh_1234",
+        email: "hitesh@gmail.com",
+        role: "reader",
+      })
+    );
+
+    state = reducer(
+      state,
+      setUserProfile({ ...state.user, username: "custom_hitesh" })
+    );
+
+    vi.resetModules();
+    const { default: reloadedReducer } = await import("./appSlice.js");
+    const restored = reloadedReducer(undefined, { type: "@@INIT" });
+    expect(restored.user?.username).toBe("custom_hitesh");
+    expect(restored.user?.email).toBe("hitesh@gmail.com");
+
+    const loggedOut = reloadedReducer(restored, logoutUser());
+    expect(loggedOut.user).toBeNull();
+    expect(localStorage.getItem("unfiltered.user.v1")).toBeNull();
+  });
+
+  it("removes a saved contact/group room and clears activeRoomId when removed", () => {
+    let state = reducer(undefined, { type: "@@INIT" });
+    state = reducer(
+      state,
+      setGroupsSnapshot({
+        students: [],
+        recommendations: [],
+        sent: [],
+        received: [],
+        saved: [
+          { roomId: "dm-1", type: "dm", peer: { id: "p1", name: "@peer" } },
+          { roomId: "grp-2", type: "group", name: "Study", peer: { id: "g2" } },
+        ],
+      })
+    );
+    state = reducer(state, setActiveRoom("dm-1"));
+    expect(state.groups.activeRoomId).toBe("dm-1");
+
+    state = reducer(state, removeSavedRoom("dm-1"));
+    expect(state.groups.saved).toHaveLength(1);
+    expect(state.groups.saved[0].roomId).toBe("grp-2");
+    expect(state.groups.activeRoomId).toBeNull();
   });
 });

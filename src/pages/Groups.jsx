@@ -13,6 +13,7 @@ import { GROUP_TABS } from "../components/Groups/GroupsData";
 import { Icon2 } from "../components/Groups/GroupsPrimitives";
 import { NavContext } from "../components/Navbar/Nanbar.jsx";
 import {
+  removeSavedRoom,
   setActiveRoom,
   setGroupsToast,
   setUserProfile,
@@ -26,6 +27,7 @@ import {
   emitGroupRequestSend,
   emitInviteToGroup,
   emitProfileUpdate,
+  emitRemoveSavedGroup,
   loadRoomChatHistory,
 } from "../store/groupsSocket.js";
 
@@ -69,10 +71,12 @@ export default function Groups({
   const [query, setQuery] = useState("");
   const [profile, setProfile] = useState(null);
   const [introOn, setIntroOn] = useState(!introSeen);
+  const [createBoxRequested, setCreateBoxRequested] = useState(false);
 
   const [editingUsername, setEditingUsername] = useState(false);
   const [usernameDraft, setUsernameDraft] = useState(currentUsername);
   const [usernameError, setUsernameError] = useState("");
+  const [pendingUsername, setPendingUsername] = useState(null);
 
   const finishIntro = () => {
     setIntroOn(false);
@@ -108,11 +112,12 @@ export default function Groups({
     [saved, openRoom]
   );
 
-  const saveUsername = async (event) => {
-    event.preventDefault();
-    const clean = usernameDraft.trim().toLowerCase().replace(/^@+/, "");
-    if (clean && !/^[a-z0-9_]{3,20}$/.test(clean)) {
-      setUsernameError("Use 3–20 letters, numbers or underscores.");
+  const commitUsernameChange = async (clean, notifyChats) => {
+    setPendingUsername(null);
+    const resp = await emitProfileUpdate(clean, { notifyChats });
+    if (resp && resp.ok === false) {
+      setUsernameError(resp.message || "Could not update username.");
+      dispatch(setGroupsToast(resp.message || "Could not update username."));
       return;
     }
 
@@ -139,15 +144,29 @@ export default function Groups({
     dispatch(
       setGroupsToast(
         clean
-          ? `Display username updated to @${clean}`
-          : "Username cleared — real name visible"
+          ? notifyChats
+            ? `Username updated to @${clean} & chats notified`
+            : `Username updated to @${clean} (quietly)`
+          : "Username cleared"
       )
     );
+  };
 
-    const resp = await emitProfileUpdate(clean);
-    if (resp && resp.ok === false) {
-      setUsernameError(resp.message || "Could not sync username to server.");
+  const saveUsername = async (event) => {
+    event.preventDefault();
+    const clean = usernameDraft.trim().replace(/^@+/, "");
+    if (clean && (clean.length > 20 || /[<>]/.test(clean))) {
+      setUsernameError("Use up to 20 characters (no < or >).");
+      return;
     }
+
+    if (clean === currentUsername) {
+      setUsernameError("");
+      setEditingUsername(false);
+      return;
+    }
+
+    setPendingUsername(clean);
   };
 
   const createGroup = async ({ name, topic, inviteEmails }) => {
@@ -205,7 +224,41 @@ export default function Groups({
     const resp = await emitGroupRequestCancel(request.id);
     if (resp?.ok) {
       dispatch(setGroupsToast(`Invite to ${request.toName} removed`));
+    } else {
+      dispatch(
+        setGroupsToast(resp?.message || "Could not remove request.")
+      );
     }
+  };
+
+  const removeSavedGroup = async (room) => {
+    const title =
+      room.type === "group" ? room.name : room.peer?.name || "saved chat";
+    const resp = await emitRemoveSavedGroup(room.roomId);
+    if (!resp?.ok) {
+      dispatch(
+        setGroupsToast(resp?.message || "Could not remove saved group.")
+      );
+      return false;
+    }
+    dispatch(removeSavedRoom(room.roomId));
+    dispatch(setGroupsToast(`Removed "${title}" from saved groups`));
+    return true;
+  };
+
+  const removeContactFromProfile = async (student) => {
+    const existing = saved.find(
+      (r) => r.type === "dm" && r.peer.email === student.email
+    );
+    if (!existing) return;
+    await removeSavedGroup(existing);
+  };
+
+  const openAddSavedGroup = () => {
+    setProfile(null);
+    dispatch(setActiveRoom(null));
+    setCreateBoxRequested(true);
+    setTab("create");
   };
 
   const respondToRequest = async (request, action) => {
@@ -288,7 +341,7 @@ export default function Groups({
           invites in real time.
         </p>
 
-        {isCollegeStudent && (
+        {currentUser && (
           <div className="g-username-bar">
             {!editingUsername ? (
               <>
@@ -316,7 +369,7 @@ export default function Groups({
                 <input
                   type="text"
                   maxLength={20}
-                  placeholder="Enter username (or leave blank)"
+                  placeholder="Enter username (max 20 chars)"
                   value={usernameDraft}
                   onChange={(e) => {
                     setUsernameDraft(e.target.value);
@@ -383,12 +436,14 @@ export default function Groups({
               )}
               onSend={sendRequest}
               onOpenChat={openChatWithStudent}
+              onRemoveContact={removeContactFromProfile}
               onBack={() => setProfile(null)}
             />
           )}
 
           {tab === "create" && !profile && (
             <UniversitySearch
+              key={createBoxRequested ? "create-open" : "create-default"}
               query={query}
               onQueryChange={setQuery}
               queryLower={queryLower}
@@ -397,9 +452,11 @@ export default function Groups({
               sent={sent}
               saved={saved}
               connected={connected}
+              initialCreateOpen={createBoxRequested}
               onSend={sendRequest}
               onCreateGroup={createGroup}
               onOpenChat={openChatWithStudent}
+              onRemoveContact={removeContactFromProfile}
               onSeeProfile={setProfile}
             />
           )}
@@ -413,6 +470,7 @@ export default function Groups({
               messages={messagesByRoom[activeRoom.roomId] || []}
               typingName={typingByRoom[activeRoom.roomId] || ""}
               onBack={() => dispatch(setActiveRoom(null))}
+              onRemoveRoom={removeSavedGroup}
               onSendMessage={sendMessage}
               onInviteMember={inviteToGroup}
               onTypingChange={handleTypingChange}
@@ -429,6 +487,8 @@ export default function Groups({
               received={received}
               saved={saved}
               onRemove={removeRequest}
+              onRemoveSaved={removeSavedGroup}
+              onAddGroup={openAddSavedGroup}
               onRespond={respondToRequest}
               onOpenRoom={openRoom}
               formatTime={formatTime}
@@ -447,6 +507,59 @@ export default function Groups({
         </Icon2>
         {toast}
       </div>
+
+      {pendingUsername !== null && (
+        <div
+          className="g-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPendingUsername(null);
+          }}
+        >
+          <div
+            className="g-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="g-notify-username-title"
+          >
+            <h2 id="g-notify-username-title">Notify your chats?</h2>
+            <p>
+              You are changing your username
+              {currentUsername ? ` from @${currentUsername}` : ""} to{" "}
+              {pendingUsername ? `@${pendingUsername}` : "your real name"}. Do
+              you want to notify your existing chats about this change?
+            </p>
+            <div className="g-modal-actions">
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                className="g-remove"
+                onClick={() => setPendingUsername(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                className="g-see"
+                onClick={() => commitUsernameChange(pendingUsername, false)}
+              >
+                No, keep it private
+              </Button>
+              <Button
+                type="button"
+                size="small"
+                className="g-accept-btn"
+                onClick={() => commitUsernameChange(pendingUsername, true)}
+              >
+                Yes, notify chats
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

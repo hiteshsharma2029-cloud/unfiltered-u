@@ -7,6 +7,7 @@ export default function StudentProfile({
   alreadyConnected,
   onSend,
   onOpenChat,
+  onRemoveContact,
   onBack,
 }) {
   const roleLabel =
@@ -42,8 +43,19 @@ export default function StudentProfile({
           <p className="g-profile-id">#{profile.id}</p>
           <div className="g-chips">
             <span className="g-chip">{roleLabel}</span>
+            {profile.course && (
+              <span className="g-chip">{profile.course}</span>
+            )}
+            {profile.branch &&
+              profile.branch !== "New Student" &&
+              profile.branch !== "Verified Student" && (
+                <span className="g-chip">{profile.branch}</span>
+              )}
             {profile.semester && (
               <span className="g-chip">Semester {profile.semester}</span>
+            )}
+            {profile.graduatingYear && (
+              <span className="g-chip">Class of {profile.graduatingYear}</span>
             )}
             {profile.university && (
               <span className="g-chip">{profile.university}</span>
@@ -54,14 +66,27 @@ export default function StudentProfile({
 
       <div className="g-profile-actions">
         {alreadyConnected ? (
-          <Button
-            type="button"
-            size="small"
-            className="g-accept-btn"
-            onClick={() => onOpenChat(profile)}
-          >
-            Open private chat with {profile.name}
-          </Button>
+          <div className="g-req-actions">
+            <Button
+              type="button"
+              size="small"
+              className="g-accept-btn"
+              onClick={() => onOpenChat(profile)}
+            >
+              Open private chat with {profile.name}
+            </Button>
+            {onRemoveContact && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                className="g-remove"
+                onClick={() => onRemoveContact(profile)}
+              >
+                Remove contact
+              </Button>
+            )}
+          </div>
         ) : (
           <Button
             type="button"

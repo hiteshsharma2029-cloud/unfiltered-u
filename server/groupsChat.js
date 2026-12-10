@@ -29,8 +29,11 @@ const cleanText = (value, max = 120) =>
     .slice(0, max);
 
 const cleanUsername = (value) => {
-  const raw = String(value || '').trim().toLowerCase().replace(/^@+/, '');
-  return /^[a-z0-9_]{3,20}$/.test(raw) ? raw : '';
+  const raw = stripControlChars(String(value || ''), false)
+    .trim()
+    .replace(/^@+/, '');
+  if (!raw || raw.length > 20 || /[<>]/.test(raw)) return '';
+  return raw;
 };
 
 const normalizeEmail = (value) => String(value || '').trim().toLowerCase();
@@ -83,6 +86,23 @@ export function attachGroupsChat(io) {
   const store = loadStore();
   const onlineSockets = new Map(); // email -> Set<socketId>
 
+  const isUsernameTaken = (username, excludeEmail = '') => {
+    const wanted = String(username || '')
+      .trim()
+      .replace(/^@+/, '')
+      .toLowerCase();
+    if (!wanted) return false;
+    const excluded = normalizeEmail(excludeEmail);
+    return Object.values(store.users).some((u) => {
+      if (!u || normalizeEmail(u.email) === excluded) return false;
+      const existing = String(u.username || '')
+        .trim()
+        .replace(/^@+/, '')
+        .toLowerCase();
+      return existing === wanted;
+    });
+  };
+
   const isOnline = (email) => {
     const set = onlineSockets.get(normalizeEmail(email));
     return Boolean(set && set.size > 0);
@@ -95,8 +115,14 @@ export function attachGroupsChat(io) {
     name: displayNameFor(user),
     username: user.username || '',
     hasUsername: Boolean(user.username),
-    university: user.university || (user.role === 'reader' ? 'Prospective Student' : 'Chitkara University'),
-    branch: user.branch || (user.role === 'reader' ? 'New Student' : 'Verified Student'),
+    university:
+      user.university ||
+      (user.role === 'reader' ? 'Prospective Student' : 'College Student'),
+    branch:
+      user.branch ||
+      (user.role === 'reader' ? 'New Student' : ''),
+    course: user.course || '',
+    graduatingYear: user.graduatingYear || '',
     semester: user.semester || '',
     online: isOnline(user.email),
   });
@@ -281,6 +307,14 @@ export function attachGroupsChat(io) {
     }
   };
 
+  const leaveRoomForUserSockets = (email, roomId) => {
+    const set = onlineSockets.get(normalizeEmail(email));
+    if (!set) return;
+    for (const sid of set) {
+      io.sockets.sockets.get(sid)?.leave(`room:${roomId}`);
+    }
+  };
+
   const ensureDmRoom = (emailA, emailB) => {
     const a = normalizeEmail(emailA);
     const b = normalizeEmail(emailB);
@@ -301,6 +335,63 @@ export function attachGroupsChat(io) {
     return store.rooms[roomId];
   };
 
+  const cancelRequestForEmail = (rawEmail, requestId) => {
+    const email = normalizeEmail(rawEmail);
+    const id = String(requestId || '');
+    const idx = store.requests.findIndex(
+      (r) => r.id === id && r.status === 'pending' && r.fromEmail === email
+    );
+    if (idx === -1) {
+      return { ok: false, message: 'Request not found.' };
+    }
+    const [removed] = store.requests.splice(idx, 1);
+    saveStore(store);
+    emitStateToUser(email);
+    emitStateToUser(removed.toEmail);
+    return { ok: true };
+  };
+
+  const removeSavedRoomForEmail = (rawEmail, rawRoomId) => {
+    const email = normalizeEmail(rawEmail);
+    const roomId = String(rawRoomId || '');
+    const room = store.rooms[roomId];
+    if (!room || !Array.isArray(room.members) || !room.members.includes(email)) {
+      return { ok: false, message: 'Saved group not found.' };
+    }
+
+    const previousMembers = [...room.members];
+
+    if ((room.type || 'dm') === 'dm') {
+      for (const memberEmail of previousMembers) {
+        leaveRoomForUserSockets(memberEmail, roomId);
+      }
+      delete store.rooms[roomId];
+      delete store.messages[roomId];
+      store.requests = store.requests.filter(
+        (r) =>
+          !(
+            (r.type || 'dm') === 'dm' &&
+            previousMembers.includes(r.fromEmail) &&
+            previousMembers.includes(r.toEmail)
+          )
+      );
+    } else {
+      room.members = room.members.filter((m) => m !== email);
+      leaveRoomForUserSockets(email, roomId);
+      if (room.members.length === 0) {
+        delete store.rooms[roomId];
+        delete store.messages[roomId];
+        store.requests = store.requests.filter((r) => r.roomId !== roomId);
+      }
+    }
+
+    saveStore(store);
+    for (const memberEmail of previousMembers) {
+      emitStateToUser(memberEmail);
+    }
+    return { ok: true, roomId };
+  };
+
   io.use((socket, next) => {
     const auth = socket.handshake.auth || {};
     const email = normalizeEmail(auth.email);
@@ -317,10 +408,12 @@ export function attachGroupsChat(io) {
       username: cleanUsername(auth.username),
       university:
         cleanText(auth.university, 80) ||
-        (role === 'reader' ? 'Prospective Student' : 'Chitkara University'),
+        (role === 'reader' ? 'Prospective Student' : 'College Student'),
       branch:
         cleanText(auth.branch, 60) ||
-        (role === 'reader' ? 'New Student' : 'Verified Student'),
+        (role === 'reader' ? 'New Student' : ''),
+      course: cleanText(auth.course, 60),
+      graduatingYear: cleanText(auth.graduatingYear, 10),
       semester: cleanText(auth.semester, 10),
     };
     return next();
@@ -330,9 +423,18 @@ export function attachGroupsChat(io) {
     const user = socket.data.user;
     const email = user.email;
 
+    let initialUsername = user.username;
+    let duplicateUsernameWarning = '';
+    if (initialUsername && isUsernameTaken(initialUsername, email)) {
+      duplicateUsernameWarning = `Username "@${initialUsername}" is already taken — assigned a temporary handle instead.`;
+      initialUsername = '';
+      user.username = '';
+    }
+
     store.users[email] = {
       ...store.users[email],
       ...user,
+      username: initialUsername,
       updatedAt: Date.now(),
     };
     saveStore(store);
@@ -348,25 +450,119 @@ export function attachGroupsChat(io) {
     }
 
     emitStateToAllOnline();
+    if (duplicateUsernameWarning) {
+      socket.emit('groups:toast', { message: duplicateUsernameWarning });
+    }
 
     socket.on('groups:profile:update', (payload, ack) => {
-      const raw = String(payload?.username || '').trim();
-      if (raw && !/^[a-z0-9_]{3,20}$/i.test(raw)) {
+      const raw = stripControlChars(String(payload?.username || ''), false)
+        .trim()
+        .replace(/^@+/, '');
+      if (raw && (raw.length > 20 || /[<>]/.test(raw))) {
         return ack?.({
           ok: false,
-          message: 'Use 3–20 letters, numbers or underscores.',
+          message: 'Use up to 20 characters (no < or >).',
         });
       }
       const nextUsername = cleanUsername(raw);
+      if (nextUsername && isUsernameTaken(nextUsername, email)) {
+        return ack?.({
+          ok: false,
+          error: 'username_taken',
+          message: `Username "@${nextUsername}" is already taken. Choose a different one.`,
+        });
+      }
+
+      const previousUser = store.users[email] || user;
+      const oldLabel = displayNameFor(previousUser);
+
+      const nextName =
+        typeof payload?.name === 'string'
+          ? cleanText(payload.name, 50) || previousUser.name
+          : previousUser.name;
+      const nextUniversity =
+        typeof payload?.university === 'string'
+          ? cleanText(payload.university, 80) || previousUser.university
+          : previousUser.university;
+      const nextSemester =
+        typeof payload?.semester === 'string'
+          ? cleanText(payload.semester, 10)
+          : previousUser.semester;
+
       store.users[email] = {
-        ...store.users[email],
+        ...previousUser,
+        name: nextName,
+        university: nextUniversity,
+        semester: nextSemester,
         username: nextUsername,
         updatedAt: Date.now(),
       };
+      socket.data.user.name = nextName;
+      socket.data.user.university = nextUniversity;
+      socket.data.user.semester = nextSemester;
       socket.data.user.username = nextUsername;
+
+      const newLabel = displayNameFor(store.users[email]);
+      const notifyChats = Boolean(payload?.notifyChats);
+      let notifiedRooms = 0;
+
+      if (notifyChats && oldLabel !== newLabel) {
+        const now = Date.now();
+        const noticeText = `${oldLabel} changed their username to ${newLabel}.`;
+        const notifiedPeers = new Set();
+
+        for (const room of Object.values(store.rooms)) {
+          if (!Array.isArray(room.members) || !room.members.includes(email)) {
+            continue;
+          }
+
+          const msg = {
+            id: crypto.randomUUID(),
+            roomId: room.id,
+            type: 'system',
+            senderEmail: email,
+            senderId: store.users[email].id,
+            senderName: newLabel,
+            text: noticeText,
+            createdAt: now,
+          };
+
+          const list = store.messages[room.id] || [];
+          list.push(msg);
+          if (list.length > MAX_MESSAGES_PER_ROOM) {
+            list.splice(0, list.length - MAX_MESSAGES_PER_ROOM);
+          }
+          store.messages[room.id] = list;
+          room.lastMessageAt = now;
+          notifiedRooms += 1;
+
+          io.to(`room:${room.id}`).emit('groups:chat:message', msg);
+          for (const memberEmail of room.members) {
+            if (memberEmail !== email) {
+              io.to(`user:${memberEmail}`).emit('groups:chat:notify', {
+                roomId: room.id,
+                senderName: newLabel,
+                text: noticeText,
+              });
+              if (!notifiedPeers.has(memberEmail)) {
+                notifiedPeers.add(memberEmail);
+                io.to(`user:${memberEmail}`).emit('groups:toast', {
+                  message: noticeText,
+                });
+              }
+            }
+          }
+        }
+      }
+
       saveStore(store);
       emitStateToAllOnline();
-      return ack?.({ ok: true, username: nextUsername });
+      return ack?.({
+        ok: true,
+        username: nextUsername,
+        notifiedChats: notifyChats && oldLabel !== newLabel,
+        notifiedRooms,
+      });
     });
 
     socket.on('groups:create', (payload, ack) => {
@@ -535,18 +731,7 @@ export function attachGroupsChat(io) {
     });
 
     socket.on('groups:request:cancel', (payload, ack) => {
-      const requestId = String(payload?.requestId || '');
-      const idx = store.requests.findIndex(
-        (r) => r.id === requestId && r.status === 'pending' && r.fromEmail === email
-      );
-      if (idx === -1) {
-        return ack?.({ ok: false, message: 'Request not found.' });
-      }
-      const [removed] = store.requests.splice(idx, 1);
-      saveStore(store);
-      emitStateToUser(email);
-      emitStateToUser(removed.toEmail);
-      return ack?.({ ok: true });
+      return ack?.(cancelRequestForEmail(email, payload?.requestId));
     });
 
     socket.on('groups:request:respond', (payload, ack) => {
@@ -592,6 +777,10 @@ export function attachGroupsChat(io) {
       emitStateToUser(email);
       emitStateToUser(reqEntry.fromEmail);
       return ack?.({ ok: true, action, roomId });
+    });
+
+    socket.on('groups:saved:remove', (payload, ack) => {
+      return ack?.(removeSavedRoomForEmail(email, payload?.roomId));
     });
 
     socket.on('groups:chat:history', (payload, ack) => {
@@ -682,4 +871,11 @@ export function attachGroupsChat(io) {
       emitStateToAllOnline();
     });
   });
+
+  return {
+    isUsernameTaken,
+    cleanUsername,
+    removeSavedRoomForEmail,
+    cancelRequestForEmail,
+  };
 }

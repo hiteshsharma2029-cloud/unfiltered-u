@@ -1,5 +1,41 @@
 import { createSlice } from "@reduxjs/toolkit";
 
+const USER_STORAGE_KEY = "unfiltered.user.v1";
+const SETTINGS_OWNER_KEY = "unfiltered.settings.profileOwner.v1";
+
+function loadSavedUser() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed.email || parsed.collegeEmail)
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistUser(user) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (user) {
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(USER_STORAGE_KEY);
+      localStorage.removeItem(SETTINGS_OWNER_KEY);
+    }
+  } catch {
+    // Keep in-memory session working if storage is blocked.
+  }
+}
+
 const initialGroupsState = {
   connected: false,
   students: [],
@@ -16,7 +52,7 @@ const initialGroupsState = {
 
 const initialState = {
   active: "home",
-  user: null,
+  user: loadSavedUser(),
   groupsIntroSeen: false,
   groups: initialGroupsState,
   summaryCache: {},
@@ -35,14 +71,17 @@ const appSlice = createSlice({
     loginUser(state, action) {
       state.user = action.payload;
       state.active = "home";
+      persistUser(action.payload);
     },
     logoutUser(state) {
       state.user = null;
       state.active = "home";
       state.groups = initialGroupsState;
+      persistUser(null);
     },
     setUserProfile(state, action) {
       state.user = action.payload;
+      persistUser(action.payload);
     },
     markGroupsIntroSeen(state) {
       state.groupsIntroSeen = true;
@@ -59,11 +98,29 @@ const appSlice = createSlice({
       state.groups.sent = Array.isArray(snap.sent) ? snap.sent : [];
       state.groups.received = Array.isArray(snap.received) ? snap.received : [];
       state.groups.saved = Array.isArray(snap.saved) ? snap.saved : [];
+      if (
+        state.groups.activeRoomId &&
+        !state.groups.saved.some(
+          (room) => room.roomId === state.groups.activeRoomId
+        )
+      ) {
+        state.groups.activeRoomId = null;
+      }
     },
     setActiveRoom(state, action) {
       state.groups.activeRoomId = action.payload || null;
       if (action.payload) {
         state.groups.unreadCount = 0;
+      }
+    },
+    removeSavedRoom(state, action) {
+      const roomId = action.payload;
+      if (!roomId) return;
+      state.groups.saved = state.groups.saved.filter(
+        (room) => room.roomId !== roomId
+      );
+      if (state.groups.activeRoomId === roomId) {
+        state.groups.activeRoomId = null;
       }
     },
     setRoomHistory(state, action) {
@@ -111,6 +168,7 @@ export const {
   setSocketConnected,
   setGroupsSnapshot,
   setActiveRoom,
+  removeSavedRoom,
   setRoomHistory,
   receiveChatMessage,
   setTypingUser,

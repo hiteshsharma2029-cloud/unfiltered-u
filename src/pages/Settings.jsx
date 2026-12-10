@@ -34,7 +34,7 @@ const TABS = [['look', 'Look & feel'], ['me', 'Personal'], ['voice', 'Privacy'],
 const REDUCE = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = {
   look: { mood: 'classic', density: 100, size: 100, font: 'inter', spacing: 'cozy', contrast: 'normal', motion: REDUCE ? 'reduce' : 'full' },
-  me: { name: '', user: '', email: '', bio: '', college: 'a', branch: 'cse', year: '2025', university: '', personalEmail: '', semester: '' },
+  me: { name: '', user: '', email: '', bio: '', college: 'a', branch: 'cse', branchText: '', course: '', graduatingYear: '', year: '2025', university: '', semester: '' },
   voice: { byline: 'anon', showCollege: true, showBranch: false, showYear: false, vis: 'members', replies: true, dms: false },
   alerts: { cat: { reviews: true, replies: true }, follow: ['a', 'b'], quiet: { on: true, from: '22:00', to: '07:00' } },
 };
@@ -42,7 +42,7 @@ const E = (...a) => ({ t: 'enum', a }), I = (a, b) => ({ t: 'int', a, b }), B = 
 const STR = (n, re) => ({ t: 'str', n, re });
 const SC = {
   look: { mood: E(...Object.keys(MOODS)), density: I(20, 200), size: I(85, 140), font: E('inter', 'easy', 'serif'), spacing: E('compact', 'cozy', 'roomy'), contrast: E('normal', 'high'), motion: E('full', 'reduce') },
-  me: { name: STR(40, /^[^<>]*$/), user: STR(20, /^[a-z0-9_]*$/), email: STR(80, /^([^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,})?$/), bio: STR(140, /^[^<>]*$/), college: E(...Object.keys(COLS)), branch: E(...Object.keys(BRANCH)), year: E(...YEARS), university: STR(80, /^[^<>]*$/), personalEmail: STR(80, /^([^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,})?$/), semester: E('', '1', '2', '3', '4', '5', '6', '7', '8') },
+  me: { name: STR(40, /^[^<>]*$/), user: STR(20, /^[^<>]*$/), email: STR(80, /^([^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,})?$/), bio: STR(140, /^[^<>]*$/), college: E(...Object.keys(COLS)), branch: E(...Object.keys(BRANCH)), branchText: STR(60, /^[^<>]*$/), course: STR(60, /^[^<>]*$/), graduatingYear: STR(10, /^[^<>]*$/), year: E(...YEARS), university: STR(80, /^[^<>]*$/), semester: E('', '1', '2', '3', '4', '5', '6', '7', '8') },
   voice: { byline: E('anon', 'handle', 'verified'), showCollege: B, showBranch: B, showYear: B, vis: E('public', 'members', 'private'), replies: B, dms: B },
   alerts: { cat: { reviews: B, replies: B }, follow: S(Object.keys(COLS)), quiet: { on: B, from: T, to: T } },
 };
@@ -159,7 +159,9 @@ const Shield = () => (
 export default function Settings() {
   const navigation = useContext(NavContext);
   const loginUser = navigation?.user ?? null;
-  const loginIdentity = String(loginUser?.collegeEmail || loginUser?.email || loginUser?.personalEmail || '').trim().toLowerCase();
+  const isNewStudent = loginUser?.role === 'reader';
+  const isCollegeStudent = !isNewStudent;
+  const loginIdentity = String(loginUser?.collegeEmail || loginUser?.email || '').trim().toLowerCase();
 
   const [state, setState] = useState(load);
   const [tab, setTab] = useState(() => (TABS.some(t => t[0] === window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'look'));
@@ -167,10 +169,11 @@ export default function Settings() {
   const [status, setStatus] = useState('saved');   // 'saved' | 'saving'
   const [toasts, setToasts] = useState([]);
   const [palOpen, setPalOpen] = useState(false);
-  const [errs, setErrs] = useState({ user: '', email: '', personalEmail: '' });
-  const [raw, setRaw] = useState({ user: state.me.user, email: state.me.email, personalEmail: state.me.personalEmail }); // what the user is typing
+  const [errs, setErrs] = useState({ user: '' });
+  const [raw, setRaw] = useState({ user: state.me.user }); // what the user is typing
   const [glitchOn, setGlitchOn] = useState(false);
   const lastMood = useRef(state.look.mood);
+  const userInputRef = useRef(null);
 
   /* Import Login details into the existing Personal tab once per account. */
   useEffect(() => {
@@ -188,20 +191,22 @@ export default function Settings() {
 
     const email = String(loginUser.email || loginUser.collegeEmail || '').trim().slice(0, 80);
     const semester = String(loginUser.semester || '');
-    const username = String(loginUser.username || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20);
+    const username = String(loginUser.username || '').trim().replace(/[<>]/g, '').slice(0, 20);
     const nextProfile = {
       ...DEF.me,
       name: String(loginUser.name || '').slice(0, 40),
-      user: /^[a-z0-9_]{3,20}$/.test(username) ? username : '',
+      user: username,
       email,
       university: String(loginUser.university || '').slice(0, 80),
-      personalEmail: String(loginUser.personalEmail || '').trim().slice(0, 80),
+      branchText: String(loginUser.branch || '').slice(0, 60),
+      course: String(loginUser.course || '').slice(0, 60),
+      graduatingYear: String(loginUser.graduatingYear || '').slice(0, 10),
       semester: ['1', '2', '3', '4', '5', '6', '7', '8'].includes(semester) ? semester : '',
     };
 
     setState(current => ({ ...current, me: nextProfile }));
-    setRaw({ user: nextProfile.user, email, personalEmail: nextProfile.personalEmail });
-    setErrs({ user: '', email: '', personalEmail: '' });
+    setRaw({ user: nextProfile.user });
+    setErrs({ user: '' });
 
     try {
       localStorage.setItem(PROFILE_OWNER_KEY, loginIdentity);
@@ -279,51 +284,65 @@ export default function Settings() {
 
   const reset = sec => {
     setState(s => ({ ...s, [sec]: clone(DEF[sec]) }));
-    if (sec === 'me') { setRaw({ user: '', email: '', personalEmail: '' }); setErrs({ user: '', email: '', personalEmail: '' }); }
+    if (sec === 'me') { setRaw({ user: '' }); setErrs({ user: '' }); }
     toast('Section reset.');
   };
 
   /* ---- personal details: validated text inputs ---- */
   const onUser = v => {
-    setRaw(r => ({ ...r, user: v })); const t = v.trim();
+    setRaw(r => ({ ...r, user: v })); const t = v.trim().replace(/^@+/, '');
     if (!t) {
       setErrs(e => ({ ...e, user: '' }));
       set('me', 'user', '');
-      if (loginUser) {
-        navigation?.setUser?.({ ...loginUser, username: '' });
-        emitProfileUpdate('');
-      }
-    } else if (/^[a-z0-9_]{3,20}$/i.test(t)) {
-      const lower = t.toLowerCase();
+    } else if (t.length <= 20 && !/[<>]/.test(t)) {
       setErrs(e => ({ ...e, user: '' }));
-      set('me', 'user', lower);
-      if (loginUser) {
-        navigation?.setUser?.({ ...loginUser, username: lower });
-        emitProfileUpdate(lower);
-      }
     } else {
-      setErrs(e => ({ ...e, user: 'Use 3–20 letters, numbers or underscores.' }));
-      set('me', 'user', '');
+      setErrs(e => ({ ...e, user: 'Use up to 20 characters (no < or >).' }));
     }
   };
-  const onEmail = v => {
-    setRaw(r => ({ ...r, email: v })); const t = v.trim();
-    if (!t) { setErrs(e => ({ ...e, email: '' })); set('me', 'email', ''); }
-    else if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(t)) { setErrs(e => ({ ...e, email: '' })); set('me', 'email', t); }
-    else { setErrs(e => ({ ...e, email: 'Enter a valid email, like you@example.com.' })); set('me', 'email', ''); }
+
+  const applyUsernameWithPermission = async notifyChats => {
+    const t = raw.user.trim().replace(/^@+/, '');
+    if (t && (t.length > 20 || /[<>]/.test(t))) {
+      setErrs(e => ({ ...e, user: 'Use up to 20 characters (no < or >).' }));
+      return;
+    }
+    if (loginUser) {
+      const resp = await emitProfileUpdate(t, { notifyChats });
+      if (resp && resp.ok === false) {
+        setErrs(e => ({ ...e, user: resp.message || 'Username is already taken.' }));
+        toast(resp.message || 'Username is already taken.');
+        return;
+      }
+      navigation?.setUser?.({ ...loginUser, username: t });
+    }
+    set('me', 'user', t);
+    setErrs(e => ({ ...e, user: '' }));
+    toast(
+      t
+        ? notifyChats
+          ? `Username saved as @${t} & chats notified.`
+          : `Username saved as @${t} (chats not notified).`
+        : 'Username cleared.'
+    );
   };
-  const onPersonalEmail = v => {
-    setRaw(r => ({ ...r, personalEmail: v })); const t = v.trim();
-    if (!t) { setErrs(e => ({ ...e, personalEmail: '' })); set('me', 'personalEmail', ''); }
-    else if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(t)) { setErrs(e => ({ ...e, personalEmail: '' })); set('me', 'personalEmail', t); }
-    else { setErrs(e => ({ ...e, personalEmail: 'Enter a valid email, like you@example.com.' })); set('me', 'personalEmail', ''); }
+  const syncCollegeSemester = semester => {
+    set('me', 'semester', semester);
+    if (!loginUser || !isCollegeStudent) return;
+    const nextUser = { ...loginUser, semester };
+    navigation?.setUser?.(nextUser);
+    emitProfileUpdate(nextUser.username || '', { semester });
   };
 
   const L = state.look, M = state.me, V = state.voice, A = state.alerts;
   const dsLab = d.score < 25 ? 'Low' : d.score < 55 ? 'Medium' : 'High';
   const x = exposure(V), exLab = x < 25 ? 'Low' : x < 55 ? 'Moderate' : 'High';
-  const need = [['full name', M.name.trim()], ['username', M.user], ['email', M.email], ['bio', M.bio.trim()]];
-  const pct = Math.round(50 + need.filter(n => n[1]).length / need.length * 50);
+  const need = isNewStudent
+    ? [['username', M.user]]
+    : [['username', M.user], ['semester', M.semester]];
+  const pct = isNewStudent
+    ? (M.user ? 100 : 50)
+    : Math.round(50 + need.filter(n => n[1]).length / need.length * 50);
   const bylineName = V.byline === 'anon' ? 'Anonymous senior' : M.user ? '@' + M.user : '@your_username';
   const live = {
     look: `${MOODS[L.mood].name} · stars ${L.density}% · text ${L.size}% · distraction ${dsLab.toLowerCase()}`,
@@ -338,6 +357,17 @@ export default function Settings() {
   <div className="brand settings-brand">
     <SettingsHero glitchOn={glitchOn} />
   </div>
+
+  <button
+    className="btn sec sm"
+    type="button"
+    onClick={() => {
+      setTab('me');
+      window.setTimeout(() => userInputRef.current?.focus(), 0);
+    }}
+  >
+    Edit personal details
+  </button>
 
   <button
     className="btn search"
@@ -433,66 +463,80 @@ export default function Settings() {
           <div className="cols">
             <div className="glass">
               <div className="grp">
-                <div className="gh"><h3>Account</h3><p>Sample details. Use your own.</p></div>
-                <div className="grid2">
-                  <div className="field"><label className="lab" htmlFor="mName">Full name</label><input className="inp" id="mName" value={M.name} maxLength={40} autoComplete="name" placeholder="Your name" onChange={e => set('me', 'name', e.target.value.replace(/[<>]/g, ''))} /></div>
+                <div className="gh">
+                  <h3>Edit personal details</h3>
+                  <p>
+                    {isNewStudent
+                      ? 'New students can edit only their username.'
+                      : 'Verified college students can edit only their username and semester.'}
+                  </p>
+                </div>
+                <div className={isCollegeStudent ? 'grid2' : ''}>
                   <div className="field"><label className="lab" htmlFor="mUser">Username</label>
-                    <input className="inp" id="mUser" value={raw.user} maxLength={20} autoComplete="off" autoCapitalize="off" spellCheck="false" placeholder="e.g. quiet_senior" aria-invalid={errs.user ? 'true' : undefined} aria-describedby="mUserE" onChange={e => onUser(e.target.value)} />
-                    <div className="err" id="mUserE" aria-live="polite">{errs.user}</div></div>
-                </div>
-                <div className="field"><label className="lab" htmlFor="mEmail">Email</label>
-                  <input className="inp" id="mEmail" type="email" value={raw.email} maxLength={80} autoComplete="email" placeholder="you@example.com" aria-invalid={errs.email ? 'true' : undefined} aria-describedby="mEmailE" onChange={e => onEmail(e.target.value)} />
-                  <div className="err" id="mEmailE" aria-live="polite">{errs.email}</div></div>
-              </div>
-              <div className="grp">
-                <div className="gh"><h3>Your college</h3><p>Sample colleges. This is what you can show on reviews.</p></div>
-                <div className="grid3">
-                  <div className="field"><label className="lab" htmlFor="mCol">College</label><select className="inp" id="mCol" value={M.college} onChange={e => set('me', 'college', e.target.value)}>{Object.entries(COLS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
-                  <div className="field"><label className="lab" htmlFor="mBr">Branch</label><select className="inp" id="mBr" value={M.branch} onChange={e => set('me', 'branch', e.target.value)}>{Object.entries(BRANCH).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
-                  <div className="field"><label className="lab" htmlFor="mYr">Graduating</label><select className="inp" id="mYr" value={M.year} onChange={e => set('me', 'year', e.target.value)}>{YEARS.map(y => <option key={y} value={y}>{y}</option>)}</select></div>
-                </div>
-                <div className="grid2" style={{ marginTop: 18 }}>
-                  <div className="field">
-                    <label className="lab" htmlFor="mUniversity">University name</label>
-                    <input className="inp" id="mUniversity" value={M.university} maxLength={80} autoComplete="organization" placeholder="Your university" onChange={e => set('me', 'university', e.target.value.replace(/[<>]/g, '').slice(0, 80))} />
+                    <input ref={userInputRef} className="inp" id="mUser" value={raw.user} maxLength={20} autoComplete="off" spellCheck="false" placeholder="e.g. quiet_senior" aria-invalid={errs.user ? 'true' : undefined} aria-describedby="mUserE" onChange={e => onUser(e.target.value)} />
+                    <div className="err" id="mUserE" aria-live="polite">{errs.user}</div>
+                    {!errs.user && raw.user.trim().replace(/^@+/, '') !== (loginUser?.username || '') && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                        <span className="note" style={{ margin: 0 }}>Notify chats about username change?</span>
+                        <button type="button" className="btn sec sm" onClick={() => applyUsernameWithPermission(true)}>Notify &amp; save</button>
+                        <button type="button" className="btn sec sm" onClick={() => applyUsernameWithPermission(false)}>Save privately</button>
+                      </div>
+                    )}
                   </div>
-                  <div className="field">
-                    <label className="lab" htmlFor="mSemester">Semester</label>
-                    <select className="inp" id="mSemester" value={M.semester} onChange={e => set('me', 'semester', e.target.value)}>
-                      <option value="">Not set</option>
-                      {[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={String(n)}>Semester {n}</option>)}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label className="lab" htmlFor="mPersonalEmail">Personal email</label>
-                    <input className="inp" id="mPersonalEmail" type="email" value={raw.personalEmail} maxLength={80} autoComplete="email" placeholder="you@example.com" aria-invalid={errs.personalEmail ? 'true' : undefined} aria-describedby="mPersonalEmailE" onChange={e => onPersonalEmail(e.target.value)} />
-                    <div className="err" id="mPersonalEmailE" aria-live="polite">{errs.personalEmail}</div>
-                  </div>
+                  {isCollegeStudent && (
+                    <div className="field">
+                      <label className="lab" htmlFor="mSemester">Semester</label>
+                      <select className="inp" id="mSemester" value={M.semester} onChange={e => syncCollegeSemester(e.target.value)}>
+                        <option value="">Not set</option>
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={String(n)}>Semester {n}</option>)}
+                      </select>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="grp">
-                <div className="gh"><h3>About you</h3><p>A short line for your profile.</p></div>
-                <div className="field"><label className="lab" htmlFor="mBio">Bio <span style={{ float: 'right', letterSpacing: 0 }}>{M.bio.length}/140</span></label>
-                  <textarea className="inp" id="mBio" value={M.bio} maxLength={140} placeholder="Final year. Happy to answer questions about hostel life." onChange={e => set('me', 'bio', e.target.value.replace(/[<>]/g, ''))} /></div>
+                <div className="gh">
+                  <h3>Verified details (read-only)</h3>
+                  <p>Other registration details cannot be edited here.</p>
+                </div>
+                <div className="dl">
+                  {[
+                    ['Name', M.name.trim() || loginUser?.name || 'Not set'],
+                    ['Email', M.email || loginUser?.collegeEmail || loginUser?.email || 'Not set'],
+                    ...(isCollegeStudent
+                      ? [
+                          ['University', M.university || loginUser?.university || 'Not set'],
+                          ['Course', M.course || loginUser?.course || 'Not set'],
+                          ['Branch', M.branchText || loginUser?.branch || 'Not set'],
+                          ['Graduating year', M.graduatingYear || loginUser?.graduatingYear || 'Not set'],
+                        ]
+                      : [['Account type', 'New Student']]),
+                  ].map(([a, b]) => <div className="r" key={a}><span>{a}</span><span>{b}</span></div>)}
+                </div>
               </div>
             </div>
             <div className="glass sticky" id="mePrev">
               <div className="pv">
-                <div className="mrow"><h3>Your profile</h3><span className="sample">Sample data</span></div>
+                <div className="mrow"><h3>Your profile</h3><span className="sample">{loginUser ? 'Live profile' : 'Sample data'}</span></div>
                 <div className="rv">
                   <div className="byline"><div className="av">{(M.name.trim() || M.user || '?')[0].toUpperCase()}</div>
                     <div style={{ minWidth: 0 }}><div className="bn">{M.name.trim() || 'Your name'}</div><div className="bd">{M.user ? '@' + M.user : 'No username yet'}</div></div></div>
-                  <p className="txt">{M.bio.trim() || 'Your bio will show here.'}</p>
                   <div className="dl" style={{ marginTop: 16 }}>
                     {[
                       ['Email', M.email || 'Not set'],
-                      ['University', M.university || 'Not set'],
-                      ...(M.personalEmail ? [['Personal email', M.personalEmail]] : []),
-                      ...(M.semester ? [['Semester', `Semester ${M.semester}`]] : []),
-                      ...(loginUser?.twoFactorVerified ? [['2-Step Auth', 'Verified']] : []),
-                      ['College profile', COLS[M.college]],
-                      ['Branch', BRANCH[M.branch]],
-                      ['Graduating', M.year],
+                      ...(isCollegeStudent
+                        ? [
+                            ['University', M.university || 'Not set'],
+                            ...(M.course || loginUser?.course ? [['Course', M.course || loginUser?.course]] : []),
+                            ...(M.branchText || loginUser?.branch ? [['Branch', M.branchText || loginUser?.branch]] : []),
+                            ...(M.graduatingYear || loginUser?.graduatingYear ? [['Graduating year', M.graduatingYear || loginUser?.graduatingYear]] : []),
+                            ...(M.semester ? [['Semester', `Semester ${M.semester}`]] : []),
+                            ...(loginUser?.twoFactorVerified ? [['2-Step Auth', 'Verified']] : []),
+                          ]
+                        : [
+                            ['Account type', 'New Student'],
+                            ...(loginUser?.twoFactorVerified ? [['2-Step Auth', 'Verified']] : []),
+                          ]),
                     ].map(([a, b]) => <div className="r" key={a}><span>{a}</span><span>{b}</span></div>)}
                   </div>
                 </div>
@@ -593,7 +637,7 @@ function ProfileRows({ V, M, viewer, name }) {
   const rows = [['Name on reviews', name]];
   if (!sees) rows.push(['Profile', V.vis === 'private' ? 'Only you can open it' : 'Sign in to view']);
   else {
-    rows.push(['College', hide(V.showCollege, M.university || COLS[M.college])], ['Branch', hide(V.showBranch, BRANCH[M.branch])], ['Graduating', hide(V.showYear, M.year)]);
+    rows.push(['College', hide(V.showCollege, M.university || COLS[M.college])], ['Branch', hide(V.showBranch, M.branchText || BRANCH[M.branch])], ['Graduating', hide(V.showYear, M.graduatingYear || M.year)]);
     rows.push(['Replies', V.replies ? 'Open' : 'Closed'], ['Messages', V.dms ? 'Open' : 'Closed']);
   }
   return rows.map(([a, b]) => <div className="r" key={a}><span>{a}</span>{b == null ? <span className="mask">••••••</span> : <span>{b}</span>}</div>);
