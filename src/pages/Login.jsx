@@ -96,6 +96,10 @@ async function requestEmailOtp(email, name) {
     body: JSON.stringify({ email, name }),
   });
   const data = await response.json().catch(() => ({}));
+  if (!response.ok && !data.message && response.status >= 500) {
+    data.message =
+      'Could not reach the OTP backend server. Make sure `npm run server` is running.';
+  }
   return { ok: response.ok && data.ok, data };
 }
 

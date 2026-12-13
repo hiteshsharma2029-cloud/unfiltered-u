@@ -9,16 +9,23 @@
   margin: 0;
 }
 
-.home-image-banner__placeholder {
+.home-image-banner__stage {
   position: relative;
   display: flex;
   align-items: flex-end;
   isolation: isolate;
-  min-height: 280px;
+  min-height: 300px;
   aspect-ratio: 16 / 6;
   overflow: hidden;
   border: 1px solid var(--uu-border, rgba(255, 255, 255, 0.14));
   border-radius: 24px;
+  background: var(--uu-surface, #101014);
+}
+
+.home-image-banner__placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   background:
     linear-gradient(
       110deg,
@@ -100,9 +107,28 @@
   background: rgba(255, 255, 255, 0.055);
 }
 
+.home-image-banner__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(8, 9, 13, 0.72) 0%,
+      rgba(8, 9, 13, 0.34) 44%,
+      rgba(8, 9, 13, 0.04) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(8, 9, 13, 0.06) 0%,
+      rgba(8, 9, 13, 0.28) 100%
+    );
+}
+
 .home-image-banner__copy {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   max-width: 510px;
   padding: clamp(24px, 5vw, 58px);
 }
@@ -132,14 +158,15 @@
 }
 
 .home-image-banner__image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 6;
-  min-height: 280px;
+  height: 100%;
   object-fit: cover;
-  border: 1px solid var(--uu-border, rgba(255, 255, 255, 0.14));
-  border-radius: 24px;
-  background: var(--uu-surface, #101014);
+  object-position: center 68%;
+  filter: brightness(1.28) saturate(0.96) contrast(1.04);
 }
 
 .home-image-banner__caption {
@@ -164,7 +191,8 @@
   position: absolute;
   top: 24px;
   right: 28px;
-  color: rgba(255, 255, 255, 0.68);
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.72);
   font-size: 0.7rem;
   letter-spacing: 0.16em;
 }
@@ -175,16 +203,24 @@
     margin-top: 36px;
   }
 
-  .home-image-banner__placeholder {
+  .home-image-banner__stage {
     min-height: 300px;
     aspect-ratio: 4 / 5;
     border-radius: 18px;
   }
 
   .home-image-banner__image {
-    min-height: 240px;
-    aspect-ratio: 4 / 5;
-    border-radius: 18px;
+    object-position: 64% center;
+  }
+
+  .home-image-banner__scrim {
+    background:
+      linear-gradient(
+        180deg,
+        rgba(8, 9, 13, 0.12) 0%,
+        rgba(8, 9, 13, 0.42) 55%,
+        rgba(8, 9, 13, 0.8) 100%
+      );
   }
 
   .home-image-banner__architecture {

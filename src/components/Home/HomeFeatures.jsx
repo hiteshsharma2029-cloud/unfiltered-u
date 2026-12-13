@@ -1,9 +1,18 @@
+import { useContext } from "react";
+import { NavContext } from "../Navbar/Nanbar.jsx";
 import Card from "../ui/Card";
+import reviewsCardImg from "../../assets/card-reviews.jpg";
+import freshCardImg from "../../assets/card-fresh.jpg";
+import groupsCardImg from "../../assets/card-groups.jpg";
+import seniorCardImg from "../../assets/card-senior.jpg";
 import "./HomeFeatures.css";
 
 const FEATURES = [
   {
     id: "reviews",
+    target: "reviews",
+    image: reviewsCardImg,
+    imagePosition: "center 55%",
     number: "01",
     eyebrow: "REAL EXPERIENCES",
     title: "Reviews from real seniors",
@@ -21,6 +30,9 @@ const FEATURES = [
   },
   {
     id: "fresh",
+    target: "reviews",
+    image: freshCardImg,
+    imagePosition: "65% 60%",
     number: "02",
     eyebrow: "STAY UP TO DATE",
     title: "Reviews that stay fresh",
@@ -39,6 +51,9 @@ const FEATURES = [
   },
   {
     id: "groups",
+    target: "groups",
+    image: groupsCardImg,
+    imagePosition: "70% 35%",
     number: "03",
     eyebrow: "FIND YOUR PEOPLE",
     title: "Groups that fit you",
@@ -56,6 +71,9 @@ const FEATURES = [
   },
   {
     id: "senior",
+    target: "groups",
+    image: seniorCardImg,
+    imagePosition: "70% 38%",
     number: "04",
     eyebrow: "ASK WHAT MATTERS",
     title: "Ask a senior",
@@ -77,6 +95,13 @@ function FeatureIcon({ children }) {
 }
 
 export default function HomeFeatures({ className = "" }) {
+  const nav = useContext(NavContext);
+
+  const handleFeatureClick = (targetPage) => {
+    if (!nav?.navigate) return;
+    nav.navigate(nav.user ? targetPage : "login");
+  };
+
   return (
     <section
       className={`home-features ${className}`.trim()}
@@ -97,25 +122,44 @@ export default function HomeFeatures({ className = "" }) {
         <div className="home-features__grid">
           {FEATURES.map((feature) => (
             <Card
-              as="article"
+              as="button"
+              type="button"
               key={feature.id}
-              className={`home-feature-card ${feature.className}`}
+              className={`home-feature-card ${feature.className}${
+                feature.image ? " home-feature-card--has-image" : ""
+              }`}
+              onClick={() => handleFeatureClick(feature.target)}
             >
-              <div className="home-feature-card__topline">
+              {feature.image && (
+                <span className="home-feature-card__bg" aria-hidden="true">
+                  <img
+                    src={feature.image}
+                    alt=""
+                    loading="lazy"
+                    style={
+                      feature.imagePosition
+                        ? { objectPosition: feature.imagePosition }
+                        : undefined
+                    }
+                  />
+                </span>
+              )}
+
+              <span className="home-feature-card__topline">
                 <span className="home-feature-card__number">{feature.number}</span>
                 <FeatureIcon>{feature.icon}</FeatureIcon>
-              </div>
+              </span>
 
-              <div className="home-feature-card__content">
-                <p className="home-feature-card__eyebrow">{feature.eyebrow}</p>
-                <h3 className="home-feature-card__title">{feature.title}</h3>
-                <p className="home-feature-card__description">{feature.description}</p>
-              </div>
+              <span className="home-feature-card__content">
+                <span className="home-feature-card__eyebrow">{feature.eyebrow}</span>
+                <span className="home-feature-card__title">{feature.title}</span>
+                <span className="home-feature-card__description">{feature.description}</span>
+              </span>
 
-              <div className="home-feature-card__footer">
+              <span className="home-feature-card__footer">
                 <span>{feature.detail}</span>
                 <span className="home-feature-card__accent" aria-hidden="true">↗</span>
-              </div>
+              </span>
             </Card>
           ))}
         </div>
