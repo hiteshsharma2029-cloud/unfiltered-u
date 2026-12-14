@@ -1,6 +1,6 @@
 /*
  * UNFILTERED U — external review summary backend.
- * Flow: validate -> Tavily web search -> Gemini summarises ONLY the retrieved snippets -> JSON to React.
+ * Flow: validate -> cache/dedupe -> Serper web search -> Groq summarises ONLY the retrieved snippets -> JSON to React.
  * API keys come from environment variables and never reach the browser.
  */
 import 'dotenv/config';

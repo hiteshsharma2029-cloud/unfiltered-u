@@ -97,8 +97,8 @@ export default function GlobalBackground() {
           particle.y -= config.speed * 0.08 * delta;
           particle.x += particle.drift * delta;
 
-          if (particle.y < -3) {
-            particle.y = height + 3;
+          if (particle.y > height + 3) {
+            particle.y = -3;
             particle.x = Math.random() * width;
           }
 

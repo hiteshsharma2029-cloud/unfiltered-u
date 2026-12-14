@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import './login.css';
 
+const API_BASE = import.meta.env.VITE_API_BASE || '';
+
 const EDU_IN_EMAIL_RE = /^[^\s@<>]+@(?:[a-z0-9-]+\.)*edu\.in$/i;
 const GRADUATING_YEARS = ['2025', '2026', '2027', '2028', '2029', '2030', '2031', '2032', '2033'];
 const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -54,7 +56,7 @@ async function checkUsernameAvailability(username, email = '') {
   const params = new URLSearchParams({ username });
   if (email) params.set('email', email);
   try {
-    const response = await fetch(`/api/username/check?${params.toString()}`);
+    const response = await fetch(`${API_BASE}/api/username/check?${params.toString()}`);
     const data = await response.json().catch(() => null);
     if (data && typeof data.available === 'boolean') {
       return {
@@ -90,21 +92,17 @@ const emptyOtpState = () => ({
 });
 
 async function requestEmailOtp(email, name) {
-  const response = await fetch('/api/otp/send', {
+  const response = await fetch(`${API_BASE}/api/otp/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, name }),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok && !data.message && response.status >= 500) {
-    data.message =
-      'Could not reach the OTP backend server. Make sure `npm run server` is running.';
-  }
   return { ok: response.ok && data.ok, data };
 }
 
 async function verifyEmailOtp(email, code) {
-  const response = await fetch('/api/otp/verify', {
+  const response = await fetch(`${API_BASE}/api/otp/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, code }),
