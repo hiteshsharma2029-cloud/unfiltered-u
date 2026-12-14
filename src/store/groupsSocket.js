@@ -10,7 +10,8 @@ import {
   setTypingUser,
 } from "./appSlice.js";
 
-const SOCKET_URL = import.meta.env.VITE_API_BASE || undefined;
+const API_BASE = import.meta.env.VITE_API_BASE || "";
+const SOCKET_URL = API_BASE || undefined;
 
 let activeSocket = null;
 let connectedEmail = "";
@@ -175,7 +176,7 @@ export function emitGroupRequestSend(toEmail) {
 
 async function postJsonFallback(url, body, fallbackMessage) {
   try {
-    const response = await fetch(url, {
+    const response = await fetch(`${API_BASE}${url}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

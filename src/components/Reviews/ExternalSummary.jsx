@@ -90,6 +90,12 @@ export default function ExternalSummary({ university = "", topic = "" }) {
   }, []);
 
   const run = async () => {
+    if (cachedResult) {
+      setResult(cachedResult);
+      setPhase(cachedResult.status === "ok" ? "ok" : "empty");
+      return;
+    }
+
     const currentRequest = ++requestId.current;
     setPhase("loading");
     setResult(null);
