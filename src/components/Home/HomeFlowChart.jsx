@@ -38,11 +38,13 @@ const STEPS = {
 export default function HomeFlowChart({ className = "" }) {
   const [activeStep, setActiveStep] = useState(1);
   const currentStep = STEPS.items.find((step) => step.id === activeStep) ?? STEPS.items[0];
+  const progressPct = `${(activeStep / STEPS.items.length) * 100}%`;
 
   return (
     <section
       className={`home-flow ${className}`.trim()}
       aria-labelledby="home-flow-title"
+      style={{ "--flow-progress": progressPct }}
       data-solid
     >
       <header className="home-flow__header">
@@ -98,6 +100,10 @@ export default function HomeFlowChart({ className = "" }) {
           );
         })}
       </ol>
+
+      <div className="home-flow__rail" aria-hidden="true">
+        <span className="home-flow__rail-fill" />
+      </div>
 
       <Card
         as="div"
