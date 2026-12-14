@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import './Login.css';
+import './login.css';
 
 const EDU_IN_EMAIL_RE = /^[^\s@<>]+@(?:[a-z0-9-]+\.)*edu\.in$/i;
 const GRADUATING_YEARS = ['2025', '2026', '2027', '2028', '2029', '2030', '2031', '2032', '2033'];
