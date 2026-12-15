@@ -10,7 +10,8 @@ import {
   setTypingUser,
 } from "./appSlice.js";
 
-const SOCKET_URL = import.meta.env.VITE_API_BASE || undefined;
+const API_BASE = String(import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
+const SOCKET_URL = API_BASE || undefined;
 
 let activeSocket = null;
 let connectedEmail = "";
@@ -41,6 +42,10 @@ export function syncGroupsSocket(user) {
 
   const name = String(user?.name || email.split("@")[0] || "Student").trim();
   const socket = io(SOCKET_URL, {
+    transports: ["websocket", "polling"],
+    reconnection: true,
+    reconnectionAttempts: 10,
+    timeout: 20000,
     auth: {
       email,
       role: user?.role || "verifiedStudent",
@@ -175,7 +180,7 @@ export function emitGroupRequestSend(toEmail) {
 
 async function postJsonFallback(url, body, fallbackMessage) {
   try {
-    const response = await fetch(url, {
+    const response = await fetch(`${API_BASE}${url}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
