@@ -6,7 +6,7 @@ import Input from "../ui/Input";
 import { cacheExternalSummary } from "../../store/appSlice.js";
 import { TOPICS } from "./reviewConstants";
 
-const API_BASE = import.meta.env.VITE_API_BASE || "";
+const API_BASE = String(import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
 const EXTERNAL_TOPICS = TOPICS.filter((topic) => topic !== "Other");
 
 async function callApi(path, options) {
