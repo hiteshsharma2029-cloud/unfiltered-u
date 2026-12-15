@@ -1,4 +1,8 @@
 import Card from "../ui/Card";
+import cardReviews from "../../assets/card-reviews.jpg";
+import cardFresh from "../../assets/card-fresh.jpg";
+import cardGroups from "../../assets/card-groups.jpg";
+import cardSenior from "../../assets/card-senior.jpg";
 import "./HomeFeatures.css";
 
 const FEATURES = [
@@ -10,6 +14,7 @@ const FEATURES = [
     description:
       "First-hand reviews on hostels, food, faculty and placements, written by students who have actually been there.",
     className: "home-feature-card--reviews",
+    image: cardReviews,
     icon: (
       <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <path d="M10 9.5h21.5A4.5 4.5 0 0 1 36 14v15a4.5 4.5 0 0 1-4.5 4.5H20l-9 6v-6A4.5 4.5 0 0 1 6.5 29V13A3.5 3.5 0 0 1 10 9.5Z" />
@@ -27,6 +32,7 @@ const FEATURES = [
     description:
       "Every review fades with time unless seniors confirm it is still true, so what you read is what is current.",
     className: "home-feature-card--fresh",
+    image: cardFresh,
     icon: (
       <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <path d="M38 17A15 15 0 0 0 11 13l-3 4" />
@@ -45,6 +51,7 @@ const FEATURES = [
     description:
       "Join groups by college, branch or batch and talk to people who are exactly where you are headed.",
     className: "home-feature-card--groups",
+    image: cardGroups,
     icon: (
       <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <circle cx="19" cy="16" r="6" />
@@ -62,6 +69,7 @@ const FEATURES = [
     description:
       "Ask what the brochure never tells you and get straight answers from someone who has been through it.",
     className: "home-feature-card--senior",
+    image: cardSenior,
     icon: (
       <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <path d="M8 10.5A4.5 4.5 0 0 1 12.5 6h23a4.5 4.5 0 0 1 4.5 4.5v17a4.5 4.5 0 0 1-4.5 4.5H22l-9 6v-6a5 5 0 0 1-5-5v-16.5Z" />
@@ -96,12 +104,21 @@ export default function HomeFeatures({ className = "" }) {
 
         <div className="home-features__grid">
           {FEATURES.map((feature) => (
-            <Card
-              as="article"
-              key={feature.id}
-              className={`home-feature-card ${feature.className}`}
-            >
-              <div className="home-feature-card__topline">
+              <Card
+                as="article"
+                key={feature.id}
+                className={`home-feature-card ${feature.className}`}
+              >
+                {feature.image && (
+                  <img
+                    className="home-feature-card__bg"
+                    src={feature.image}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                  />
+                )}
+                <div className="home-feature-card__topline">
                 <span className="home-feature-card__number">{feature.number}</span>
                 <FeatureIcon>{feature.icon}</FeatureIcon>
               </div>

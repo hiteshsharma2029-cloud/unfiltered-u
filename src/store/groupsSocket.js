@@ -10,7 +10,7 @@ import {
   setTypingUser,
 } from "./appSlice.js";
 
-const API_BASE = import.meta.env.VITE_API_BASE || "";
+const API_BASE = String(import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
 const SOCKET_URL = API_BASE || undefined;
 
 let activeSocket = null;
@@ -42,6 +42,10 @@ export function syncGroupsSocket(user) {
 
   const name = String(user?.name || email.split("@")[0] || "Student").trim();
   const socket = io(SOCKET_URL, {
+    transports: ["websocket", "polling"],
+    reconnection: true,
+    reconnectionAttempts: 10,
+    timeout: 20000,
     auth: {
       email,
       role: user?.role || "verifiedStudent",
