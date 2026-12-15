@@ -407,7 +407,7 @@ app.get('/api/username/check', (req, res) => {
   });
 });
 
-httpServer.listen(PORT, () => {
+httpServer.listen(PORT,'0.0.0.0', () => {
   const summary = getSummaryStatus();
   console.log(
     `Summary + Groups Socket API on :${PORT} (summary: ${summary.searchProvider || 'none'} + ${summary.aiProvider || 'none'})`
