@@ -1,3 +1,4 @@
+// BY ARNAV GARG
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import './settings.css';
 import { publishSettings } from '../global/theme';
