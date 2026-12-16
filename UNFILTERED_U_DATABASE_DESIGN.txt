@@ -1,0 +1,1520 @@
+================================================================================
+UNFILTERED-U (UU2) - COMPLETE PROJECT ANALYSIS & MYSQL DATABASE SCHEMA DESIGN
+================================================================================
+Document Type : Architecture Analysis & Relational Database Design (Planning Only)
+Project       : UNFILTERED U (React 19 + Redux Toolkit + Express + Socket.IO)
+Target RDBMS  : MySQL 8.x (InnoDB, utf8mb4 / utf8mb4_0900_ai_ci)
+Source Root   : unfiltered-u-main
+Status        : Reverse-engineered directly from existing codebase
+Note          : No SQL CREATE TABLE statements are included (analysis & planning only).
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+  PHASE 1  : Complete Project Analysis (Source-Verified Inventory)
+  PHASE 2  : Identified Database Entities
+  PHASE 3  : Detailed Table Design (All 13 Proposed Tables)
+  PHASE 4  : Relationships Between Tables
+  PHASE 5  : Functionality-to-Table Mapping
+  PHASE 6  : Normalization & Relational Design (1NF, 2NF, 3NF, BCNF)
+  PHASE 7  : Indexing Strategy
+  PHASE 8  : Important Database Design Decisions
+  PHASE 9  : Data Migration Requirements (JSON, localStorage & Frontend State)
+  PHASE 10 : Final Database Structure Summary & Textual ER Diagram
+
+
+================================================================================
+PHASE 1: COMPLETE PROJECT ANALYSIS
+================================================================================
+
+1.1 Architectural Overview
+------------------------
+Unfiltered-U currently operates as a React 19 Single Page Application (SPA) with
+custom client-side page switching (Context API + Redux Toolkit), paired with a
+Node.js + Express + Socket.IO server (server/index.js) that persists groups/chat
+data in local JSON files (server/data/groups-store.json) and external review AI
+summaries in a disk cache (server/data/summary-cache.json).
+
+Crucially, there is NO MySQL database, NO SQL driver, NO ORM, and NO centralized
+persistent storage for reviews or settings. Data is currently fragmented across:
+  (a) Browser localStorage (auth session, settings, review prototype storage)
+  (b) In-memory Map structures on the Express server (OTP challenges, rate limits)
+  (c) Local JSON files on disk (server/data/groups-store.json, summary-cache.json)
+  (d) Hardcoded frontend arrays (GroupsData.js, Settings.jsx COLS/BRANCH/MOODS,
+      reviewConstants.js TOPICS/CATS/FLOW)
+
+1.2 File & Module Inventory Inspected
+-------------------------------------
+A. Entry, Routing & Global State
+   - src/main.jsx: Wraps <App /> in Redux <Provider> and <ThemeProvider>.
+   - src/App.jsx: Renders initial splash intro (Animation.jsx), <GlobalBackground />,
+     <Navbar />, and lazy-loaded route pages via switch(active):
+     * "home"     -> Home (eagerly loaded)
+     * "login"    -> Login (lazy-loaded)
+     * "reviews"  -> Review (lazy-loaded; gated behind logged-in user)
+     * "groups"   -> Groups (lazy-loaded; gated behind logged-in user)
+     * "settings" -> Settings (lazy-loaded; gated behind logged-in user)
+     Includes <AuthRequiredModal> and <AccessNotice> when unauthenticated users
+     attempt to open protected pages.
+   - src/NavigationContext.jsx: Syncs Redux user state to Socket.IO via
+     syncGroupsSocket(user), exposes active, navigate, user, setUser, login,
+     logout, groupsIntroSeen, markGroupsIntroSeen, authModalSection, closeAuthModal.
+   - src/store/index.js & src/store/appSlice.js:
+     * Persists logged-in user in localStorage["unfiltered.user.v1"].
+     * Removes "unfiltered.user.v1" and "unfiltered.settings.profileOwner.v1"
+       on logout.
+     * Holds active page, user profile object, groupsIntroSeen flag, live
+       groups state (connected, students, recommendations, sent, received, saved,
+       activeRoomId, messagesByRoom, typingByRoom, unreadCount, toast), and
+       in-memory summaryCache.
+   - src/store/groupsSocket.js:
+     * Manages Socket.IO connection using auth handshake fields (email, role,
+       name, username, university, branch, course, graduatingYear, semester).
+     * Emits/handles groups:state, groups:toast, groups:chat:message,
+       groups:chat:notify, groups:chat:typing, groups:profile:update,
+       groups:create, groups:invite:member, groups:request:send,
+       groups:request:cancel, groups:request:respond, groups:saved:remove,
+       groups:chat:history, groups:chat:send, plus HTTP POST fallbacks to
+       /api/groups/request/cancel and /api/groups/saved/remove.
+
+B. Navigation Bar (src/components/Navbar/Nanbar.jsx)
+   - Displays navigation items (Home, Reviews, Your groups, Login [hidden when
+     signed in], Settings).
+   - Computes live badge on "Your groups": received.length + unreadCount.
+   - Displays signed-in pill (@username or name, role label) and opens
+     <UserDetailsModal> showing Username, Name, Role, Email, University, Course,
+     Branch, Graduating year, Semester, Verification ("2-Step Verified"),
+     "Edit personal details" shortcut (#me on Settings), and "Log out".
+
+C. Landing / Home Page (src/pages/Home.jsx + src/components/Home/* & Hero/*)
+   - Static marketing/informational sections: HomeHero, HomeImageBanner,
+     HomeFeatures, HomeFlowChart, HomeImpact.
+   - No forms, no API calls, no database persistence required.
+
+D. Authentication & Registration (src/pages/Login.jsx + server/index.js)
+   - Notice: Login and registration are unified in a single onboarding flow with
+     NO password field. Verification is strictly 2-Step Email OTP.
+   - Two mutually exclusive account modes:
+     1. "New Student" (stored with role: "reader")
+        * Inputs: Name (required), Username (optional, <= 20 chars, no < or >,
+          with "Generate" button calling /api/username/check or auto-generated
+          user_XXXXXX on submit), Gmail address (required, must match @gmail.com),
+          6-digit OTP verification via /api/otp/send & /api/otp/verify.
+     2. "College Student" (stored with role: "verifiedStudent")
+        * Inputs: Name (required), Username (optional, <= 20 chars, no < or >,
+          shows privacy warning if blank, "Generate" button, checked for uniqueness
+          via GET /api/username/check), University name (required), University
+          email (required, must end with @edu.in or .edu.in + 6-digit Email OTP),
+          Course (required, max 60 chars, e.g. B.Tech), Branch (required, max 60),
+          Graduating year (required select: 2025..2033), Semester (required 1..8).
+   - Server OTP endpoints (server/index.js):
+     * Uses two in-memory Maps (otpChallenges, emailOtpChallenges) and IP rate
+       limiter map (otpHits: max 12 hits per 60s).
+     * Stores salt (16 random bytes hex), HMAC-SHA256 hash of 6-digit OTP,
+       createdAt, expiresAt (5 minutes), attempts (max 5), and 60s resend cooldown.
+     * Sends formatted email via Nodemailer (Gmail SMTP) or Resend REST API.
+   - Server username check (GET /api/username/check):
+     * Checks uniqueness case-insensitively across all existing users in
+       server/data/groups-store.json (excluding current user's own email).
+
+E. Reviews, Ratings & External AI Summaries (src/pages/Review.jsx + Reviews/*)
+   - Access Control:
+     * Authenticated "reader" (New Student) has read-only access to published
+       reviews and External Summary, seeing a "Read-only access" notice instead
+       of the submission form.
+     * Authenticated "verifiedStudent" sees Identity picker + 5-step ReviewForm +
+       Preview + Done + Feed.
+   - Prototype Verification Mismatch (CRITICAL CODE FINDING):
+     * Review.jsx reads getUser() from localStorage["uu_user"] (separate from
+       main Redux login user!) and VerifyCollege inside ReviewForm.jsx asks for
+       name + college to create { uid, name, college, collegeId, status: "verified" }
+       in localStorage["uu_user"]. In a unified MySQL backend, review eligibility
+       and verified college association should come directly from the student's
+       authenticated student_academic_profiles record!
+   - 5-Step Review Form (ReviewForm.jsx + reviewConstants.js + Preview.jsx):
+     * Identity step (Identity.jsx): Choose "Publish with your name" or "Publish
+       anonymously" ("Anonymous Student" publicly, internal account tracked for
+       verification, moderation, and abuse prevention).
+     * Step 1 (Confirm college): Shows verified college.
+     * Step 2 (Ratings): Overall rating 1-5 (required), plus optional 1-5 ratings
+       for teaching, infra, placements, clubs, value (CATS).
+     * Step 3 (Review content): Topic (required from 10 TOPICS), Title (5-120
+       chars), Liked (optional, max 800), Improvements (optional, max 800),
+       Overall experience (required, 50-3000 chars).
+     * Step 4 (Useful optional details): Course (max 60), Department (max 60),
+       Study/graduation year (max 60), Hostel experience (max 500), Food & mess
+       (max 500), Campus facilities (max 500).
+     * Step 5 (Authenticity confirmation): Checkbox confirm (required).
+   - Review Persistence Prototype (reviewApi.js):
+     * Stores public review objects in localStorage["uu_pub"] with initial
+       moderationStatus = "pending".
+     * Stores private author mapping { [reviewId]: user.uid } in
+       localStorage["uu_priv"] to keep anonymous review authorship separate.
+     * listPublic() returns only reviews with moderationStatus === "approved".
+     * approvePending() is a client-side prototype moderator trigger ("simulate
+       moderator approval of pending reviews" button in Feed.jsx).
+   - Feed Filtering & Sorting (Feed.jsx):
+     * Filters by university (derived dynamically from existing reviews), topic,
+       and sorts by newest, oldest, highest rated, lowest rated.
+   - External AI Review Summary (ExternalSummary.jsx + server/summaryService.js):
+     * Inputs: University name (2-100 chars) + Topic (9 topics from TOPICS minus
+       "Other").
+     * Backend checks 24h file cache (server/data/summary-cache.json) keyed by
+       lowercase "university|topic" before applying IP rate limit (20 uncached/min).
+     * Queries search provider (Serper or Tavily) and summarizes snippets via AI
+       (Groq or Gemini) into JSON: status ('ok'|'insufficient'), summary,
+       positives[{text, sources}], complaints[{text, sources}], conflicts[{text,
+       sources}], sources[{id, title, url, domain}], evidenceNote.
+
+F. Student Groups, Discovery, Invites & Real-Time Chat (Groups.jsx + groupsChat.js)
+   - Real-time state pushed on Socket.IO connect and every mutation via
+     buildSnapshot(viewerEmail):
+     * students: All registered users in groups-store.json except viewer, with
+       id (8-char SHA-256 of email), email, role, display name (@username or full
+       name), username, hasUsername, university, branch, course, graduatingYear,
+       semester, online (boolean from active socket map).
+     * recommendations: Top 4 verifiedStudent users not already in a DM or pending
+       DM request with viewer, scored by online (+3), sem >= 4 (+2) or > 0 (+1),
+       same university (+2), with human-readable reason tags.
+     * Search (UniversitySearch.jsx): Client-side substring match across name,
+       username, university, branch, course, graduatingYear, semester, and #id.
+     * Creating a Group (groups:create): Any signed-in user (New or College
+       Student) enters groupName (2-60 chars), optional topic (max 60, default
+       "Study Group"), and selects 0..N college students to invite. Room ID is
+       grp_<12-char-uuid>.
+     * Inviting Member to Existing Group (groups:invite:member): Any current group
+       member can invite a college student not yet in the group.
+     * 1-to-1 Private DM Requests (groups:request:send): Deterministic roomId =
+       first 16 hex chars of SHA-256(sorted [emailA, emailB].join("|")). Supports
+       auto-accept if inverse pending DM request already exists!
+     * Cancelling Sent Request (groups:request:cancel & POST /api/groups/request/cancel)
+     * Responding to Received Request (groups:request:respond): "accept" or
+       "decline". Accepting adds receiver to group members (or creates DM room).
+     * Removing Saved Chat / Leaving Group (groups:saved:remove & POST
+       /api/groups/saved/remove):
+       - For DM: deletes room, deletes its messages, clears pending DM requests
+         between those two users.
+       - For Group: removes only that user from room.members; deletes room,
+         messages, and pending invites if 0 members remain.
+     * Messaging & Typing (groups:chat:send, groups:chat:history, groups:chat:typing):
+       - Stores up to 500 messages/room: id (uuid), roomId, type ('user'|'system'),
+         senderEmail, senderId, senderName, text (max 1000 chars), createdAt.
+       - Supports live username change (groups:profile:update) with user modal
+         permission ("Notify your chats?": notifyChats true/false) which inserts
+         a persistent 'system' message ("@old changed their username to @new.")
+         into all rooms the user belongs to when permitted.
+
+G. Settings, Look & Feel, Privacy & Alerts (Settings.jsx + ThemeProvider.jsx)
+   - Stored in localStorage["unfiltered.settings.v4"] and synced to Redux/UI:
+     * Look & Feel: mood ('classic','calm','focus','energetic','dreamy'), density
+       (20..200%), size (85..140%), font ('inter','easy','serif'), spacing
+       ('compact','cozy','roomy'), contrast ('normal','high'), motion
+       ('full','reduce').
+     * Personal Details (#me): Allows New Students to edit username, and College
+       Students to edit username + semester (syncs to Socket.IO & Redux); other
+       registration fields (name, email, university, course, branch, graduatingYear)
+       are shown read-only. Also preserves legacy bio/college/branch/year keys.
+     * Privacy (#voice): review byline ('anon','handle','verified'), showCollege,
+       showBranch, showYear, profile visibility ('public','members','private'),
+       allow replies, allow DMs from juniors, plus live exposure score calculation.
+     * Alerts (#alerts): cat.reviews, cat.replies, follow (array of college keys
+       in COLS), quiet.on, quiet.from (HH:MM), quiet.to (HH:MM), plus a client-side
+       notification delivery simulator ("Demo build. Backend hook: api.saveSettings()").
+     * Separate key localStorage["unfiltered.settings.profileOwner.v1"] tracks
+       which email's login profile was already imported into Settings.
+
+1.3 Gaps & Ambiguities Observed in Current Code
+------------------------------------------------
+1. Review user identity (localStorage["uu_user"]) is disconnected from main
+   Redux/Socket login user; no trusted backend stores reviews yet.
+2. GroupsData.js has static UNIVERSITIES sample seed ("Chitkara University" with
+   10 dummy student IDs) not wired into active UniversitySearch (which uses live
+   Socket.IO users).
+3. Settings.jsx uses sample constants COLS ('Sample College A'..'E') and BRANCH
+   for alerts.follow and preview mocks.
+4. No admin login or role exists yet; review approval is a client-side prototype
+   button (approvePending).
+5. Group chat unread counts in appSlice.js are volatile in-memory counters for
+   currently connected sessions rather than persisted per-room read watermarks.
+
+
+================================================================================
+PHASE 2: IDENTIFIED DATABASE ENTITIES
+================================================================================
+
+Based strictly on the inspected codebase, 13 normalized MySQL tables are
+required to persist all real application data cleanly without over-engineering:
+
+  1. universities                   - Master list of colleges/universities
+  2. students                       - Unified user accounts (New & College Students)
+  3. student_academic_profiles      - College verification & academic attributes (1:0..1)
+  4. otp_verifications              - 2-step email OTP challenges & security attempts
+  5. student_settings               - UI look, privacy controls & alert preferences (1:1)
+  6. student_followed_universities  - Colleges followed for review alerts (M:N)
+  7. reviews                        - Submitted college reviews & moderation state
+  8. review_category_ratings        - Optional per-category 1-5 star ratings (1:M)
+  9. external_summary_cache         - Cached Serper/Tavily + Groq/Gemini AI summaries
+ 10. chat_rooms                     - 1-to-1 DM rooms and named multi-member study groups
+ 11. chat_room_members              - Active room/group membership & read state (M:N)
+ 12. chat_requests                  - Pending/resolved DM invites and group invites
+ 13. chat_messages                  - Persistent user messages & system notices in rooms
+
+Entities Intentionally NOT Created as Separate Tables (with Reasons):
+  - Separate "users" and "students" tables: Avoided (see Phase 8). Both modes
+    share identical auth, username uniqueness, settings, and chat participation.
+  - Separate "admins" table: Not supported by any existing auth flow or UI.
+    Moderation is handled via reviews.moderation_status (see Phase 8 & 10).
+  - Separate "group_join_requests" vs "group_invitations" vs "friend_requests":
+    Unified into "chat_requests" with request_type ENUM('dm','group') and optional
+    room_id, matching server/groupsChat.js exactly.
+  - Separate "notifications" table: Current Navbar badge count is purely derived
+    from pending received chat_requests + unread chat_messages; Settings Alerts
+    is a rule set + client simulator.
+
+
+================================================================================
+PHASE 3: DETAILED TABLE DESIGN
+================================================================================
+
+Convention: All tables use InnoDB, character set utf8mb4, collation
+utf8mb4_0900_ai_ci (which provides case-insensitive uniqueness/search matching
+needed for emails and usernames).
+
+--------------------------------------------------------------------------------
+TABLE 1: universities
+--------------------------------------------------------------------------------
+Purpose:
+  Stores canonical college/university records used across College Student
+  onboarding (Login.jsx), Review verification and filtering (ReviewForm.jsx,
+  Feed.jsx), Peer matching/recommendations (groupsChat.js), and Alert follow lists
+  (Settings.jsx). Replaces scattered hardcoded arrays (COLS, UNIVERSITIES) and
+  arbitrary string-slug duplication.
+
+Columns:
++---------------+------------------+------+-------------------+----------------------------------+----------------------------------------------------+
+| Column        | Data Type        | NULL | Default           | Constraints                      | Description                                        |
++---------------+------------------+------+-------------------+----------------------------------+----------------------------------------------------+
+| university_id | BIGINT UNSIGNED  | NO   | AUTO_INCREMENT    | PRIMARY KEY                      | Surrogate unique university identifier             |
+| slug          | VARCHAR(120)     | NO   | NONE              | UNIQUE, INDEXED                  | Normalized URL/filter slug (e.g. chitkara-univ)    |
+| name          | VARCHAR(160)     | NO   | NONE              | NOT NULL, INDEXED                | Official display name (e.g. Chitkara University)   |
+| email_domain  | VARCHAR(120)     | YES  | NULL              | INDEXED                          | Optional institutional domain (e.g. iitd.edu.in)   |
+| city          | VARCHAR(80)      | YES  | NULL              | NULL allowed                     | City parsed/stored for institutional profiles      |
+| state         | VARCHAR(80)      | YES  | NULL              | NULL allowed                     | State/region                                       |
+| is_active     | TINYINT(1)       | NO   | 1                 | NOT NULL, CHECK (0 or 1)         | Soft-enable flag for filtering/selection           |
+| created_at    | TIMESTAMP        | NO   | CURRENT_TIMESTAMP | NOT NULL                         | Record creation timestamp                          |
+| updated_at    | TIMESTAMP        | NO   | CURRENT_TIMESTAMP | NOT NULL, ON UPDATE CURRENT_TS   | Last modification timestamp                        |
++---------------+------------------+------+-------------------+----------------------------------+----------------------------------------------------+
+
+Primary Key:
+  - university_id (BIGINT UNSIGNED, AUTO_INCREMENT). Compact numeric surrogate
+    key improves join and index efficiency compared to indexing 160-char names.
+Foreign Keys: None (top-level reference entity).
+Unique Keys:
+  - UK_universities_slug (slug): Prevents duplicate university records created
+    by casing or spacing variations (matches ReviewForm collegeId generation).
+  - UK_universities_name (name): Prevents duplicate identically named institutions.
+Other Constraints:
+  - CHECK (is_active IN (0, 1))
+  - Application rule: When a verified student enters a free-text university
+    name during onboarding, resolve against existing universities by normalized
+    slug or insert a new universities row before creating student_academic_profiles.
+
+--------------------------------------------------------------------------------
+TABLE 2: students
+--------------------------------------------------------------------------------
+Purpose:
+  Stores core identity and authentication attributes for every Unfiltered-U
+  account, supporting both "New Student" (account_role = 'reader') and "College
+  Student" (account_role = 'verifiedStudent'). Used by Login, Navbar account
+  pill/modal, Socket.IO connection auth, Username availability check, and all
+  student-owned records.
+
+Columns:
++---------------------+------------------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| Column              | Data Type                          | NULL | Default           | Constraints                | Description                                        |
++---------------------+------------------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| student_id          | BIGINT UNSIGNED                    | NO   | AUTO_INCREMENT    | PRIMARY KEY                | Internal immutable unique student identifier       |
+| public_uid          | CHAR(8)                            | NO   | NONE              | UNIQUE, NOT NULL           | 8-char hex handle (#id) for Identicon & UI display |
+| account_role        | ENUM('reader','verifiedStudent')   | NO   | 'reader'          | NOT NULL, INDEXED          | Role distinguishing fresher vs verified student    |
+| email               | VARCHAR(255)                       | NO   | NONE              | UNIQUE, NOT NULL           | Primary verified login email (Gmail or .edu.in)    |
+| username            | VARCHAR(20)                        | YES  | NULL              | UNIQUE, INDEXED            | Optional handle (without @); NULL/empty if unset   |
+| full_name           | VARCHAR(60)                        | NO   | NONE              | NOT NULL                   | Student's real name collected at Login             |
+| two_factor_verified | TINYINT(1)                         | NO   | 0                 | NOT NULL, CHECK (0 or 1)   | Whether 2-step email OTP verification succeeded    |
+| is_active           | TINYINT(1)                         | NO   | 1                 | NOT NULL, CHECK (0 or 1)   | Account active/suspended status                    |
+| last_login_at       | TIMESTAMP                          | YES  | NULL              | NULL allowed               | Timestamp of most recent successful OTP sign-in    |
+| created_at          | TIMESTAMP                          | NO   | CURRENT_TIMESTAMP | NOT NULL                   | Account creation timestamp                         |
+| updated_at          | TIMESTAMP                          | NO   | CURRENT_TIMESTAMP | NOT NULL, ON UPDATE CUR_TS | Last profile/account update timestamp              |
++---------------------+------------------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+
+Primary Key:
+  - student_id (BIGINT UNSIGNED, AUTO_INCREMENT). Email or username must NOT be
+    used as PK because usernames change in Groups/Settings and emails can be long.
+Foreign Keys: None (top-level user entity).
+Unique Keys:
+  - UK_students_email (email): Guarantees one account per email address.
+  - UK_students_username (username): Enforces global case-insensitive username
+    uniqueness matching GET /api/username/check and groupsChat.isUsernameTaken
+    (note: MySQL allows multiple NULLs in a UNIQUE index; app must normalize
+    blank string "" to SQL NULL so multiple users without usernames do not collide!).
+  - UK_students_public_uid (public_uid): Guarantees deterministic Identicon/tag IDs.
+Other Constraints:
+  - CHECK (CHAR_LENGTH(username) <= 20 AND username NOT LIKE '%<%' AND username NOT LIKE '%>%')
+  - Application rules:
+    * If account_role = 'reader', email must match Gmail pattern (@gmail.com).
+    * If account_role = 'verifiedStudent', email must match @edu.in / .edu.in.
+    * Blank username inputs must be saved as NULL (or auto-generated user_XXXXXX
+      if Login policy is kept).
+
+--------------------------------------------------------------------------------
+TABLE 3: student_academic_profiles
+--------------------------------------------------------------------------------
+Purpose:
+  Stores institutional and academic details strictly belonging to College Students
+  (and review-verification state), maintaining 1:0..1 separation from students so
+  New Students (account_role = 'reader') do not accumulate NULL academic columns.
+  Used by Login.jsx (college mode), Navbar UserDetailsModal, Groups search &
+  recommendations, Settings Personal tab, and Review verification eligibility.
+
+Columns:
++---------------------+-----------------------------------------+------+-------------------+-----------------------------------+----------------------------------------------------+
+| Column              | Data Type                               | NULL | Default           | Constraints                       | Description                                        |
++---------------------+-----------------------------------------+------+-------------------+-----------------------------------+----------------------------------------------------+
+| student_id          | BIGINT UNSIGNED                         | NO   | NONE              | PRIMARY KEY, FOREIGN KEY          | Maps 1:1 to a student account                      |
+| university_id       | BIGINT UNSIGNED                         | YES  | NULL              | FOREIGN KEY, INDEXED              | Linked normalized university in universities table |
+| raw_university_name | VARCHAR(120)                            | YES  | NULL              | NULL allowed                      | Exact university name text entered by student      |
+| course              | VARCHAR(60)                             | YES  | NULL              | INDEXED                           | Degree program (e.g. B.Tech, BCA, MBA)             |
+| branch              | VARCHAR(60)                             | YES  | NULL              | INDEXED                           | Academic specialization (e.g. Computer Science)    |
+| graduating_year     | SMALLINT UNSIGNED                       | YES  | NULL              | CHECK (2020..2040), INDEXED       | Expected graduation year (Login uses 2025..2033)   |
+| semester            | TINYINT UNSIGNED                        | YES  | NULL              | CHECK (1..8), INDEXED             | Current semester 1-8 (editable in Settings)        |
+| bio                 | VARCHAR(140)                            | YES  | NULL              | NULL allowed                      | Optional short bio (supported in Settings.jsx)     |
+| verification_status | ENUM('unverified','pending','verified') | NO   | 'unverified'      | NOT NULL, INDEXED                 | College verification state for review writing      |
+| verified_at         | TIMESTAMP                               | YES  | NULL              | NULL allowed                      | Timestamp when .edu.in verification completed      |
+| updated_at          | TIMESTAMP                               | NO   | CURRENT_TIMESTAMP | NOT NULL, ON UPDATE CURRENT_TS    | Last academic profile update                       |
++---------------------+-----------------------------------------+------+-------------------+-----------------------------------+----------------------------------------------------+
+
+Primary Key:
+  - student_id (NOT auto-increment; shared primary key enforcing true 1:0..1).
+Foreign Keys:
+  - student_academic_profiles.student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Academic profile has no independent existence without its student.
+  - student_academic_profiles.university_id REFERENCES universities(university_id)
+    ON DELETE SET NULL, ON UPDATE CASCADE
+    Rationale: Preserves student's academic record even if a university catalog
+    entry is retired, while raw_university_name keeps display continuity.
+Unique Keys:
+  - Primary key student_id enforces uniqueness (one academic profile per student).
+Other Constraints:
+  - CHECK (semester IS NULL OR semester BETWEEN 1 AND 8)
+  - CHECK (graduating_year IS NULL OR graduating_year BETWEEN 2020 AND 2040)
+  - Application rule: Only students with account_role = 'verifiedStudent' and
+    verification_status = 'verified' may submit rows to reviews.
+
+--------------------------------------------------------------------------------
+TABLE 4: otp_verifications
+--------------------------------------------------------------------------------
+Purpose:
+  Persists 2-step email OTP verification challenges across server restarts and
+  multiple backend instances, replacing server/index.js in-memory Maps
+  (otpChallenges, emailOtpChallenges). Supports both /api/otp/* and
+  /api/auth/2fa/* routes.
+
+Columns:
++----------------+---------------------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| Column         | Data Type                             | NULL | Default           | Constraints                | Description                                        |
++----------------+---------------------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| otp_id         | BIGINT UNSIGNED                       | NO   | AUTO_INCREMENT    | PRIMARY KEY                | Surrogate challenge log ID                         |
+| challenge_uuid | CHAR(36)                              | NO   | NONE              | UNIQUE, NOT NULL           | UUID returned by /api/auth/2fa/request             |
+| email          | VARCHAR(255)                          | NO   | NONE              | NOT NULL, INDEXED          | Normalized lowercase recipient email               |
+| student_id     | BIGINT UNSIGNED                       | YES  | NULL              | FOREIGN KEY, INDEXED       | Linked student if existing account; NULL on signup |
+| flow_type      | ENUM('login_new','login_college','2fa')| NO  | 'login_new'       | NOT NULL                   | Identifies which verification endpoint issued OTP  |
+| otp_salt       | CHAR(32)                              | NO   | NONE              | NOT NULL                   | 16-byte random hex salt                            |
+| otp_hash       | CHAR(64)                              | NO   | NONE              | NOT NULL                   | HMAC-SHA256 hex digest of 6-digit code             |
+| attempts       | TINYINT UNSIGNED                      | NO   | 0                 | NOT NULL                   | Failed verification count                          |
+| max_attempts   | TINYINT UNSIGNED                      | NO   | 5                 | NOT NULL                   | Maximum allowed guesses before invalidation        |
+| request_ip     | VARCHAR(45)                           | YES  | NULL              | INDEXED                    | IPv4/IPv6 client address for rate-limit auditing   |
+| is_consumed    | TINYINT(1)                            | NO   | 0                 | NOT NULL, CHECK (0 or 1)   | 1 once verified or superseded by a resend          |
+| expires_at     | DATETIME                              | NO   | NONE              | NOT NULL, INDEXED          | Expiry timestamp (created_at + 5 minutes)          |
+| created_at     | TIMESTAMP                             | NO   | CURRENT_TIMESTAMP | NOT NULL, INDEXED          | Issued timestamp (enforces 60s resend cooldown)    |
++----------------+---------------------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+
+Primary Key:
+  - otp_id (BIGINT UNSIGNED, AUTO_INCREMENT).
+Foreign Keys:
+  - otp_verifications.student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Deleting an account removes any pending OTP challenges for it.
+    Nullable because initial signup OTP happens before a students row exists.
+Unique Keys:
+  - UK_otp_challenge_uuid (challenge_uuid): Supports O(1) challengeId lookups.
+Other Constraints:
+  - CHECK (attempts <= max_attempts)
+  - CHECK (is_consumed IN (0, 1))
+  - Application rule: New OTP issuance marks any prior unconsumed challenge for
+    the same email as is_consumed = 1 only after verifying >= 60 seconds elapsed
+    since the latest created_at. Scheduled cleanup purges rows > 24h past expiry.
+
+--------------------------------------------------------------------------------
+TABLE 5: student_settings
+--------------------------------------------------------------------------------
+Purpose:
+  Persists all Look & Feel, Review Privacy, and Notification Rules currently stored
+  client-side in localStorage["unfiltered.settings.v4"] and targeted by
+  Settings.jsx api.saveSettings(). Enables theme, privacy exposure, and quiet
+  hours to roam across devices/browsers.
+
+Columns:
++----------------------+---------------------------------------+------+----------+--------------------------------+----------------------------------------------------+
+| Column               | Data Type                             | NULL | Default  | Constraints                    | Description                                        |
++----------------------+---------------------------------------+------+----------+--------------------------------+----------------------------------------------------+
+| student_id           | BIGINT UNSIGNED                       | NO   | NONE     | PRIMARY KEY, FOREIGN KEY       | Owning student (strict 1:1)                        |
+| mood                 | ENUM('classic','calm','focus',        | NO   | 'classic'| NOT NULL                       | Starfield/glass mood preset                        |
+|                      |      'energetic','dreamy')            |      |          |                                |                                                    |
+| star_density         | SMALLINT UNSIGNED                     | NO   | 100      | NOT NULL, CHECK (20..200)      | Star density slider percentage                     |
+| text_size            | SMALLINT UNSIGNED                     | NO   | 100      | NOT NULL, CHECK (85..140)      | Reading text zoom percentage                       |
+| font_family          | ENUM('inter','easy','serif')          | NO   | 'inter'  | NOT NULL                       | Typography preference                              |
+| spacing_mode         | ENUM('compact','cozy','roomy')        | NO   | 'cozy'   | NOT NULL                       | Layout spacing density                             |
+| contrast_mode        | ENUM('normal','high')                 | NO   | 'normal' | NOT NULL                       | Border & muted text contrast                       |
+| motion_mode          | ENUM('full','reduce')                 | NO   | 'full'   | NOT NULL                       | Animations & star drift toggle                     |
+| review_byline        | ENUM('anon','handle','verified')      | NO   | 'anon'   | NOT NULL                       | Default public signature preference on reviews     |
+| show_college         | TINYINT(1)                            | NO   | 1        | NOT NULL, CHECK (0 or 1)       | Privacy toggle: reveal college on reviews          |
+| show_branch          | TINYINT(1)                            | NO   | 0        | NOT NULL, CHECK (0 or 1)       | Privacy toggle: reveal branch on reviews           |
+| show_year            | TINYINT(1)                            | NO   | 0        | NOT NULL, CHECK (0 or 1)       | Privacy toggle: reveal graduating year on reviews  |
+| profile_visibility   | ENUM('public','members','private')    | NO   | 'members'| NOT NULL                       | Who can view profile details                       |
+| allow_review_replies | TINYINT(1)                            | NO   | 1        | NOT NULL, CHECK (0 or 1)       | Allow replies to student's reviews                 |
+| allow_junior_dms     | TINYINT(1)                            | NO   | 0        | NOT NULL, CHECK (0 or 1)       | Allow incoming DM preference flag in Settings      |
+| notify_new_reviews   | TINYINT(1)                            | NO   | 1        | NOT NULL, CHECK (0 or 1)       | Master alert switch for new reviews                |
+| notify_replies       | TINYINT(1)                            | NO   | 1        | NOT NULL, CHECK (0 or 1)       | Master alert switch for replies                    |
+| quiet_hours_enabled  | TINYINT(1)                            | NO   | 1        | NOT NULL, CHECK (0 or 1)       | Hold notifications during quiet hours              |
+| quiet_from           | TIME                                  | NO   | '22:00:00'| NOT NULL                      | Quiet hours start (24h HH:MM)                      |
+| quiet_to             | TIME                                  | NO   | '07:00:00'| NOT NULL                      | Quiet hours end (may wrap midnight)                |
+| updated_at           | TIMESTAMP                             | NO   | CURRENT_TIMESTAMP | NOT NULL, ON UPDATE CUR_TS | Last preference change                             |
++----------------------+---------------------------------------+------+----------+--------------------------------+----------------------------------------------------+
+
+Primary Key:
+  - student_id (shared PK from students, enforcing 1:1).
+Foreign Keys:
+  - student_settings.student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Deleting a student removes their personal UI & alert settings.
+Unique Keys:
+  - Primary key student_id ensures one settings record per student.
+Other Constraints:
+  - CHECK constraints on star_density (20..200), text_size (85..140), and all
+    boolean TINYINT(1) flags IN (0, 1).
+
+--------------------------------------------------------------------------------
+TABLE 6: student_followed_universities
+--------------------------------------------------------------------------------
+Purpose:
+  Normalizes the repeating group alerts.follow (array of followed college IDs
+  in Settings.jsx) into strict 1NF. Tracks which universities a student follows
+  to receive new-review alerts.
+
+Columns:
++---------------+-----------------+------+-------------------+----------------------------+----------------------------------------------------+
+| Column        | Data Type       | NULL | Default           | Constraints                | Description                                        |
++---------------+-----------------+------+-------------------+----------------------------+----------------------------------------------------+
+| student_id    | BIGINT UNSIGNED | NO   | NONE              | PRIMARY KEY, FOREIGN KEY   | Following student                                  |
+| university_id | BIGINT UNSIGNED | NO   | NONE              | PRIMARY KEY, FOREIGN KEY   | Followed university                                |
+| created_at    | TIMESTAMP       | NO   | CURRENT_TIMESTAMP | NOT NULL                   | Time student started following                     |
++---------------+-----------------+------+-------------------+----------------------------+----------------------------------------------------+
+
+Primary Key:
+  - Composite Primary Key (student_id, university_id). Eliminates need for a
+    separate surrogate ID and naturally prevents duplicate follows.
+Foreign Keys:
+  - student_followed_universities.student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+  - student_followed_universities.university_id REFERENCES universities(university_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Removing either the student or the university automatically cleans
+    up follow subscriptions.
+Unique Keys:
+  - Composite PK (student_id, university_id) guarantees uniqueness.
+Other Constraints: None beyond PK/FK.
+
+--------------------------------------------------------------------------------
+TABLE 7: reviews
+--------------------------------------------------------------------------------
+Purpose:
+  Replaces prototype localStorage keys uu_pub and uu_priv (reviewApi.js).
+  Stores all student-submitted college reviews, optional campus/academic text
+  details, anonymity flag, and moderation status. Public feeds query only
+  approved rows and mask author identity when is_anonymous = 1, while retaining
+  author_student_id internally for verification and abuse moderation.
+
+Columns:
++-------------------+--------------------------------------+------+-------------------+---------------------------------+----------------------------------------------------+
+| Column            | Data Type                            | NULL | Default           | Constraints                     | Description                                        |
++-------------------+--------------------------------------+------+-------------------+---------------------------------+----------------------------------------------------+
+| review_id         | BIGINT UNSIGNED                      | NO   | AUTO_INCREMENT    | PRIMARY KEY                     | Internal unique review ID                          |
+| public_review_code| VARCHAR(32)                          | NO   | NONE              | UNIQUE, NOT NULL                | External code (migrated r{timestamp} or UUID)      |
+| author_student_id | BIGINT UNSIGNED                      | NO   | NONE              | FOREIGN KEY, INDEXED            | Verified author account (private if anonymous)     |
+| university_id     | BIGINT UNSIGNED                      | NO   | NONE              | FOREIGN KEY, INDEXED            | Reviewed university                                |
+| topic             | ENUM('Overall College Experience',   | NO   | NONE              | NOT NULL, INDEXED               | Primary topic from reviewConstants.TOPICS          |
+|                   |  'Teaching & Faculty',               |      |                   |                                 |                                                    |
+|                   |  'Placements & Career Support',      |      |                   |                                 |                                                    |
+|                   |  'Campus Infrastructure',            |      |                   |                                 |                                                    |
+|                   |  'Hostel Experience','Food & Mess',  |      |                   |                                 |                                                    |
+|                   |  'Clubs & Student Life',             |      |                   |                                 |                                                    |
+|                   |  'Fees & Value for Money',           |      |                   |                                 |                                                    |
+|                   |  'Course or Department Experience',  |      |                   |                                 |                                                    |
+|                   |  'Other')                            |      |                   |                                 |                                                    |
+| title             | VARCHAR(120)                         | NO   | NONE              | NOT NULL                        | One-sentence headline (5-120 chars)                |
+| overall_rating    | TINYINT UNSIGNED                     | NO   | NONE              | NOT NULL, CHECK (1..5), INDEXED | Required overall star rating 1..5                  |
+| liked_text        | VARCHAR(800)                         | YES  | NULL              | NULL allowed                    | Optional "What did you like?"                      |
+| improvements_text | VARCHAR(800)                         | YES  | NULL              | NULL allowed                    | Optional "What could be improved?"                 |
+| experience_text   | TEXT                                 | NO   | NONE              | NOT NULL                        | Main body (50-3000 chars validated at app)         |
+| hostel_notes      | VARCHAR(500)                         | YES  | NULL              | NULL allowed                    | Optional hostel experience                         |
+| food_notes        | VARCHAR(500)                         | YES  | NULL              | NULL allowed                    | Optional food & mess experience                    |
+| facilities_notes  | VARCHAR(500)                         | YES  | NULL              | NULL allowed                    | Optional campus facilities                         |
+| course_label      | VARCHAR(60)                          | YES  | NULL              | NULL allowed                    | Optional course snapshot entered in step 4         |
+| department_label  | VARCHAR(60)                          | YES  | NULL              | NULL allowed                    | Optional department snapshot entered in step 4     |
+| study_year_label  | VARCHAR(60)                          | YES  | NULL              | NULL allowed                    | Optional study/grad year snapshot in step 4        |
+| is_anonymous      | TINYINT(1)                           | NO   | 0                 | NOT NULL, CHECK (0 or 1)        | 1 = "Anonymous Student", 0 = show author/handle    |
+| confirmed_genuine | TINYINT(1)                           | NO   | 1                 | NOT NULL, CHECK (value = 1)     | Step 5 authenticity confirmation checkbox          |
+| moderation_status | ENUM('pending','approved','rejected')| NO   | 'pending'         | NOT NULL, INDEXED               | Only 'approved' rows appear in public Feed         |
+| moderated_at      | TIMESTAMP                            | YES  | NULL              | NULL allowed                    | Timestamp of approval/rejection                    |
+| created_at        | TIMESTAMP                            | NO   | CURRENT_TIMESTAMP | NOT NULL, INDEXED               | Submission timestamp (used for newest/oldest sort) |
+| updated_at        | TIMESTAMP                            | NO   | CURRENT_TIMESTAMP | NOT NULL, ON UPDATE CURRENT_TS  | Last modification timestamp                        |
++-------------------+--------------------------------------+------+-------------------+---------------------------------+----------------------------------------------------+
+
+Primary Key:
+  - review_id (BIGINT UNSIGNED, AUTO_INCREMENT).
+Foreign Keys:
+  - reviews.author_student_id REFERENCES students(student_id)
+    ON DELETE RESTRICT, ON UPDATE CASCADE
+    Rationale: Preserves verified published student reviews or prevents accidental
+    orphaning (alternatively ON DELETE CASCADE if GDPR hard-purge is preferred;
+    RESTRICT/soft-deactivate student is safer for community review integrity).
+  - reviews.university_id REFERENCES universities(university_id)
+    ON DELETE RESTRICT, ON UPDATE CASCADE
+    Rationale: A university with published reviews cannot be silently wiped.
+Unique Keys:
+  - UK_reviews_public_code (public_review_code): Unique external review ID.
+  - Business question (see Phase 10): Currently reviewApi.js allows multiple
+    reviews per student on different topics (e.g. Placements vs Hostel). Therefore
+    no (author_student_id, university_id) unique constraint is enforced; if limited
+    to 1 review per topic per student, add UK (author_student_id, university_id, topic).
+Other Constraints:
+  - CHECK (overall_rating BETWEEN 1 AND 5)
+  - CHECK (CHAR_LENGTH(TRIM(title)) >= 5)
+  - CHECK (confirmed_genuine = 1)
+  - Trigger / application validation: Before INSERT, verify author_student_id has
+    students.account_role = 'verifiedStudent' and matches student's verified
+    university_id (enforces ReviewForm rule: "You can only review the college
+    tied to your verified account").
+
+--------------------------------------------------------------------------------
+TABLE 8: review_category_ratings
+--------------------------------------------------------------------------------
+Purpose:
+  Stores optional 1-5 category star ratings (ReviewForm Step 2: teaching, infra,
+  placements, clubs, value; stored in reviewApi.js as categoryRatings object) in
+  normalized 1NF rows instead of multi-value columns or JSON. Enables direct SQL
+  AVG() analytics per category per university.
+
+Columns:
++---------------+-------------------------------------------------------+------+---------+--------------------------+------------------------------------------+
+| Column        | Data Type                                             | NULL | Default | Constraints              | Description                              |
++---------------+-------------------------------------------------------+------+---------+--------------------------+------------------------------------------+
+| review_id     | BIGINT UNSIGNED                                       | NO   | NONE    | PRIMARY KEY, FOREIGN KEY | Parent review                            |
+| category_code | ENUM('teaching','infra','placements','clubs','value') | NO   | NONE    | PRIMARY KEY              | Category key from reviewConstants.CATS   |
+| rating        | TINYINT UNSIGNED                                      | NO   | NONE    | NOT NULL, CHECK (1..5)   | 1-5 star rating for this category        |
++---------------+-------------------------------------------------------+------+---------+--------------------------+------------------------------------------+
+
+Primary Key:
+  - Composite Primary Key (review_id, category_code). Ensures at most one rating
+    per category per review.
+Foreign Keys:
+  - review_category_ratings.review_id REFERENCES reviews(review_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Category scores cannot exist without their parent review.
+Unique Keys:
+  - Composite PK (review_id, category_code).
+Other Constraints:
+  - CHECK (rating BETWEEN 1 AND 5).
+
+--------------------------------------------------------------------------------
+TABLE 9: external_summary_cache
+--------------------------------------------------------------------------------
+Purpose:
+  Replaces server/data/summary-cache.json (server/summaryService.js). Stores
+  24-hour cached web-search + AI-summarized external college insights per
+  (university, topic) so repeat queries return immediately without hitting rate
+  limits or burning external API quota.
+
+Columns:
++------------------+------------------------------+------+-------------------+-------------------------+----------------------------------------------------+
+| Column           | Data Type                    | NULL | Default           | Constraints             | Description                                        |
++------------------+------------------------------+------+-------------------+-------------------------+----------------------------------------------------+
+| cache_id         | BIGINT UNSIGNED              | NO   | AUTO_INCREMENT    | PRIMARY KEY             | Surrogate cache entry ID                           |
+| cache_key        | VARCHAR(220)                 | NO   | NONE              | UNIQUE, NOT NULL        | Lowercase normalized "university|topic" key        |
+| university_query | VARCHAR(100)                 | NO   | NONE              | NOT NULL, INDEXED       | Cleaned university name submitted                  |
+| topic            | VARCHAR(60)                  | NO   | NONE              | NOT NULL                | External summary topic                             |
+| search_provider  | VARCHAR(20)                  | YES  | NULL              | NULL allowed            | 'serper' or 'tavily'                               |
+| ai_provider      | VARCHAR(20)                  | YES  | NULL              | NULL allowed            | 'groq' or 'gemini'                                 |
+| status           | ENUM('ok','insufficient')    | NO   | NONE              | NOT NULL                | Whether >= 2 usable sources produced a summary     |
+| summary_text     | TEXT                         | YES  | NULL              | NULL allowed            | AI narrative summary (max 120 words)               |
+| positives_json   | JSON                         | YES  | NULL              | NULL allowed            | Array of {text, sources:[int]}                     |
+| complaints_json  | JSON                         | YES  | NULL              | NULL allowed            | Array of {text, sources:[int]}                     |
+| conflicts_json   | JSON                         | YES  | NULL              | NULL allowed            | Array of {text, sources:[int]}                     |
+| sources_json     | JSON                         | YES  | NULL              | NULL allowed            | Array of {id, title, url, domain}                  |
+| evidence_note    | VARCHAR(400)                 | YES  | NULL              | NULL allowed            | Explanation when status = 'insufficient'           |
+| generated_at     | DATETIME                     | NO   | NONE              | NOT NULL                | Generation timestamp returned to UI                |
+| expires_at       | DATETIME                     | NO   | NONE              | NOT NULL, INDEXED       | TTL timestamp (generated_at + 24 hours)            |
++------------------+------------------------------+------+-------------------+-------------------------+----------------------------------------------------+
+
+Primary Key:
+  - cache_id (BIGINT UNSIGNED, AUTO_INCREMENT).
+Foreign Keys:
+  - Intentionally NO FK to universities because ExternalSummary accepts arbitrary
+    free-text university strings ("Type any university name") even for colleges
+    not yet registered on Unfiltered-U.
+Unique Keys:
+  - UK_summary_cache_key (cache_key): Guarantees one active cache record per
+    lowercase "university|topic".
+Other Constraints:
+  - Deliberate JSON denormalization for positives/complaints/conflicts/sources
+    because this is an ephemeral 24-hour external API response cache read/replaced
+    atomically as one JSON payload (see Phase 6).
+
+--------------------------------------------------------------------------------
+TABLE 10: chat_rooms
+--------------------------------------------------------------------------------
+Purpose:
+  Replaces store.rooms in server/data/groups-store.json. Represents both
+  1-to-1 private DM channels (room_type = 'dm') and named multi-member study
+  groups (room_type = 'group').
+
+Columns:
++-----------------------+----------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| Column                | Data Type            | NULL | Default           | Constraints                | Description                                        |
++-----------------------+----------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| room_id               | BIGINT UNSIGNED      | NO   | AUTO_INCREMENT    | PRIMARY KEY                | Internal relational room ID                        |
+| room_key              | VARCHAR(64)          | NO   | NONE              | UNIQUE, NOT NULL           | External ID (16-hex DM hash or grp_<uuid>)         |
+| room_type             | ENUM('dm','group')   | NO   | NONE              | NOT NULL, INDEXED          | Distinguishes private 1-to-1 chat vs study group   |
+| group_name            | VARCHAR(60)          | YES  | NULL              | NULL for 'dm'              | Required display name when room_type = 'group'     |
+| topic                 | VARCHAR(60)          | YES  | NULL              | NULL for 'dm'              | Optional topic/university (default 'Study Group')  |
+| created_by_student_id | BIGINT UNSIGNED      | YES  | NULL              | FOREIGN KEY, INDEXED       | Creator of group or initiator of DM                |
+| dm_pair_hash          | CHAR(64)             | YES  | NULL              | UNIQUE                     | SHA-256 of sorted [low_id, high_id] for DMs; NULL  |
+|                       |                      |      |                   |                            | for 'group' (prevents duplicate DM rooms)          |
+| last_message_at       | DATETIME(3)          | YES  | NULL              | INDEXED                    | Timestamp for sorting saved rooms newest-first     |
+| created_at            | TIMESTAMP            | NO   | CURRENT_TIMESTAMP | NOT NULL                   | Room creation timestamp                            |
++-----------------------+----------------------+------+-------------------+----------------------------+----------------------------------------------------+
+
+Primary Key:
+  - room_id (BIGINT UNSIGNED, AUTO_INCREMENT).
+Foreign Keys:
+  - chat_rooms.created_by_student_id REFERENCES students(student_id)
+    ON DELETE SET NULL, ON UPDATE CASCADE
+    Rationale: A multi-member group continues functioning even if its original
+    creator later deletes their account or leaves the group.
+Unique Keys:
+  - UK_chat_rooms_key (room_key): Supports deterministic Socket.IO room routing.
+  - UK_chat_rooms_dm_pair (dm_pair_hash): Guarantees at most one active DM room
+    between any two students (since NULL is allowed multiple times for 'group').
+Other Constraints:
+  - CHECK ((room_type = 'group' AND group_name IS NOT NULL AND CHAR_LENGTH(TRIM(group_name)) >= 2) OR (room_type = 'dm'))
+
+--------------------------------------------------------------------------------
+TABLE 11: chat_room_members
+--------------------------------------------------------------------------------
+Purpose:
+  Resolves the M:N relationship between students and chat_rooms (replaces
+  room.members email array in groups-store.json). Tracks group ownership/member
+  roles and adds last_read_at so Navbar unread message badges persist accurately
+  across page reloads and server restarts.
+
+Columns:
++--------------+--------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| Column       | Data Type                | NULL | Default           | Constraints                | Description                                        |
++--------------+--------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+| room_id      | BIGINT UNSIGNED          | NO   | NONE              | PRIMARY KEY, FOREIGN KEY   | Room/group ID                                      |
+| student_id   | BIGINT UNSIGNED          | NO   | NONE              | PRIMARY KEY, FOREIGN KEY   | Member student ID                                  |
+| member_role  | ENUM('owner','member')   | NO   | 'member'          | NOT NULL                   | Creator is 'owner'; invited/DM users are 'member'  |
+| last_read_at | DATETIME(3)              | YES  | NULL              | INDEXED                    | Watermark for calculating unread messages in room  |
+| joined_at    | TIMESTAMP                | NO   | CURRENT_TIMESTAMP | NOT NULL                   | When student joined or accepted invite             |
++--------------+--------------------------+------+-------------------+----------------------------+----------------------------------------------------+
+
+Primary Key:
+  - Composite Primary Key (room_id, student_id). Prevents duplicate membership
+    of the same student in the same room.
+Foreign Keys:
+  - chat_room_members.room_id REFERENCES chat_rooms(room_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+  - chat_room_members.student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Removing a room or deleting a student removes their membership.
+Unique Keys:
+  - Composite PK (room_id, student_id).
+Other Constraints:
+  - Application rule: When a DM member leaves (removeSavedRoomForEmail), delete
+    the entire DM chat_rooms row (cascading members, messages); when a group
+    member leaves, delete only their chat_room_members row, and delete the
+    chat_rooms row if remaining member count reaches 0.
+
+--------------------------------------------------------------------------------
+TABLE 12: chat_requests
+--------------------------------------------------------------------------------
+Purpose:
+  Replaces store.requests in server/data/groups-store.json. Tracks both 1-to-1
+  private DM connection invites (request_type = 'dm') and invitations to join an
+  existing study group (request_type = 'group'). Powers "Requests sent",
+  "Requests received", Navbar notification badge count, inverse-request
+  auto-accept, cancel, accept, and decline workflows.
+
+Columns:
++---------------------+------------------------------------------------+------+-------------------+--------------------------+----------------------------------------------------+
+| Column              | Data Type                                      | NULL | Default           | Constraints              | Description                                        |
++---------------------+------------------------------------------------+------+-------------------+--------------------------+----------------------------------------------------+
+| request_id          | BIGINT UNSIGNED                                | NO   | AUTO_INCREMENT    | PRIMARY KEY              | Internal request ID                                |
+| request_uuid        | CHAR(36)                                       | NO   | NONE              | UNIQUE, NOT NULL         | External UUID used by Socket.IO/HTTP actions       |
+| request_type        | ENUM('dm','group')                             | NO   | NONE              | NOT NULL                 | Private DM invite vs Group join invitation         |
+| room_id             | BIGINT UNSIGNED                                | YES  | NULL              | FOREIGN KEY, INDEXED     | Target group room when 'group'; NULL when 'dm'     |
+| sender_student_id   | BIGINT UNSIGNED                                | NO   | NONE              | FOREIGN KEY, INDEXED     | Student who sent the invite                        |
+| receiver_student_id | BIGINT UNSIGNED                                | NO   | NONE              | FOREIGN KEY, INDEXED     | Student who received the invite                    |
+| status              | ENUM('pending','accepted','declined','cancelled')| NO | 'pending'         | NOT NULL, INDEXED        | Lifecycle state of invitation                      |
+| active_dm_key       | VARCHAR(100) GENERATED/STORED OR NULL          | YES  | NULL              | UNIQUE (optional helper) | Non-null only when status='pending' & type='dm' to |
+|                     |                                                |      |                   |                          | prevent duplicate pending DM invites               |
+| active_group_key    | VARCHAR(100)                                   | YES  | NULL              | UNIQUE (optional helper) | Non-null only when status='pending' & type='group' |
+|                     |                                                |      |                   |                          | (room_id + receiver_student_id) to block duplicates|
+| responded_at        | TIMESTAMP                                      | YES  | NULL              | NULL allowed             | Timestamp when accepted, declined, or cancelled    |
+| created_at          | TIMESTAMP                                      | NO   | CURRENT_TIMESTAMP | NOT NULL, INDEXED        | Invite creation time                               |
++---------------------+------------------------------------------------+------+-------------------+--------------------------+----------------------------------------------------+
+
+Primary Key:
+  - request_id (BIGINT UNSIGNED, AUTO_INCREMENT).
+Foreign Keys:
+  - chat_requests.room_id REFERENCES chat_rooms(room_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Deleting a group automatically clears pending invitations to it.
+  - chat_requests.sender_student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+  - chat_requests.receiver_student_id REFERENCES students(student_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Deleting either participant removes invites involving them.
+Unique Keys:
+  - UK_chat_requests_uuid (request_uuid).
+  - UK_chat_requests_active_dm (active_dm_key): Prevents duplicate pending DM
+    invites from A to B while allowing re-inviting later if previously declined,
+    cancelled, or removed (because resolved rows set active_dm_key = NULL!).
+  - UK_chat_requests_active_group (active_group_key): Prevents duplicate pending
+    group invites for the same (room_id, receiver_student_id).
+Other Constraints:
+  - CHECK (sender_student_id <> receiver_student_id)
+  - CHECK ((request_type = 'group' AND room_id IS NOT NULL) OR (request_type = 'dm' AND room_id IS NULL))
+  - Application rule: On groups:request:send (DM), check for inverse pending row
+    (sender = receiver_student_id AND receiver = sender_student_id); if found,
+    mark inverse request 'accepted' and create DM chat_rooms atomically inside a
+    transaction. Also verify on group invites that receiver is not already in
+    chat_room_members.
+
+--------------------------------------------------------------------------------
+TABLE 13: chat_messages
+--------------------------------------------------------------------------------
+Purpose:
+  Replaces store.messages[roomId] in server/data/groups-store.json. Stores
+  persistent user chat messages and system event notices (such as username-change
+  announcements when notifyChats = true).
+
+Columns:
++-------------------------+------------------------+------+----------------------+----------------------------+----------------------------------------------------+
+| Column                  | Data Type              | NULL | Default              | Constraints                | Description                                        |
++-------------------------+------------------------+------+----------------------+----------------------------+----------------------------------------------------+
+| message_id              | BIGINT UNSIGNED        | NO   | AUTO_INCREMENT       | PRIMARY KEY                | Ordered surrogate message ID                       |
+| message_uuid            | CHAR(36)               | NO   | NONE                 | UNIQUE, NOT NULL           | External UUID emitted over Socket.IO               |
+| room_id                 | BIGINT UNSIGNED        | NO   | NONE                 | FOREIGN KEY, INDEXED       | Room/group containing this message                 |
+| sender_student_id       | BIGINT UNSIGNED        | YES  | NULL                 | FOREIGN KEY, INDEXED       | Sender student (NULL if account deleted later)     |
+| message_type            | ENUM('user','system')  | NO   | 'user'               | NOT NULL                   | 'user' chat text vs 'system' status notice         |
+| sender_display_snapshot | VARCHAR(60)            | NO   | NONE                 | NOT NULL                   | Display label at send time (@username or name)     |
+| body                    | VARCHAR(1000)          | NO   | NONE                 | NOT NULL                   | Message text (up to 1000 chars per GroupChat.jsx)  |
+| created_at              | DATETIME(3)            | NO   | CURRENT_TIMESTAMP(3) | NOT NULL, INDEXED          | Millisecond timestamp for deterministic ordering   |
++-------------------------+------------------------+------+----------------------+----------------------------+----------------------------------------------------+
+
+Primary Key:
+  - message_id (BIGINT UNSIGNED, AUTO_INCREMENT). Monotonically increasing key
+    makes paginated message history and cursor queries ultra-fast.
+Foreign Keys:
+  - chat_messages.room_id REFERENCES chat_rooms(room_id)
+    ON DELETE CASCADE, ON UPDATE CASCADE
+    Rationale: Deleting a DM or empty group deletes its message history.
+  - chat_messages.sender_student_id REFERENCES students(student_id)
+    ON DELETE SET NULL, ON UPDATE CASCADE
+    Rationale: Preserves group conversation context using sender_display_snapshot
+    ("Deleted Student") if a member's account is removed.
+Unique Keys:
+  - UK_chat_messages_uuid (message_uuid): Supports client-side deduplication
+    (matching appSlice.receiveChatMessage check on msg.id).
+Other Constraints:
+  - CHECK (CHAR_LENGTH(TRIM(body)) >= 1)
+  - Application rule: Before INSERT or SELECT on chat_messages, verify the
+    authenticated student has a row in chat_room_members for that room_id.
+    sender_display_snapshot prevents silent historical identity rewriting when a
+    student chooses "No, keep it private" during username updates.
+
+
+================================================================================
+PHASE 4: RELATIONSHIPS BETWEEN TABLES
+================================================================================
+
+1. students (1) ---- (0..1) student_academic_profiles
+   - Type        : One-to-One (Optional: mandatory for College Students, absent
+                   for New Students).
+   - FK location : student_academic_profiles.student_id -> students.student_id.
+
+2. students (1) ---- (1) student_settings
+   - Type        : One-to-One (created with defaults on signup or first visit).
+   - FK location : student_settings.student_id -> students.student_id.
+
+3. students (1) ---- (M) otp_verifications
+   - Type        : One-to-Many (Optional during pre-registration OTP; one student
+                   may request multiple OTPs over time for re-login).
+   - FK location : otp_verifications.student_id -> students.student_id.
+
+4. universities (1) ---- (M) student_academic_profiles
+   - Type        : One-to-Many (One university has many enrolled students; an
+                   academic profile belongs to at most one university).
+   - FK location : student_academic_profiles.university_id -> universities.university_id.
+
+5. students (M) ---- (N) universities  [via student_followed_universities]
+   - Type        : Many-to-Many (A student can follow many colleges for review
+                   alerts; a university can be followed by many students).
+   - Junction    : student_followed_universities (FKs: student_id, university_id).
+
+6. students (1) ---- (M) reviews
+   - Type        : One-to-Many (One verified student can write zero or many
+                   reviews; each review has exactly one verified author).
+   - FK location : reviews.author_student_id -> students.student_id.
+
+7. universities (1) ---- (M) reviews
+   - Type        : One-to-Many (One university receives many reviews; each
+                   review evaluates exactly one university).
+   - FK location : reviews.university_id -> universities.university_id.
+
+8. reviews (1) ---- (M) review_category_ratings
+   - Type        : One-to-Many (One review has 0 to 5 optional category ratings;
+                   each category score belongs to one review).
+   - FK location : review_category_ratings.review_id -> reviews.review_id.
+
+9. students (1) ---- (M) chat_rooms (as creator)
+   - Type        : One-to-Many (Optional: one student can create multiple study
+                   groups or initiate multiple DMs).
+   - FK location : chat_rooms.created_by_student_id -> students.student_id.
+
+10. students (M) ---- (N) chat_rooms  [via chat_room_members]
+    - Type       : Many-to-Many (A student can participate in many DM/group
+                   rooms; a room contains 1..N students).
+    - Junction   : chat_room_members (FKs: room_id, student_id).
+
+11. chat_rooms (1) ---- (M) chat_messages
+    - Type       : One-to-Many (A room holds many messages; each message belongs
+                   to exactly one room).
+    - FK location: chat_messages.room_id -> chat_rooms.room_id.
+
+12. students (1) ---- (M) chat_messages (as sender)
+    - Type       : One-to-Many (Optional on system messages / deleted accounts;
+                   a student can send many messages).
+    - FK location: chat_messages.sender_student_id -> students.student_id.
+
+13. students (1) ---- (M) chat_requests (sent) & students (1) ---- (M) chat_requests (received)
+    - Type       : Dual One-to-Many (Self-referencing M:N request graph between
+                   students via sender_student_id and receiver_student_id).
+    - FK location: chat_requests.sender_student_id, chat_requests.receiver_student_id.
+
+14. chat_rooms (1) ---- (M) chat_requests (for group invites)
+    - Type       : One-to-Many (Optional: present when request_type = 'group';
+                   NULL when request_type = 'dm').
+    - FK location: chat_requests.room_id -> chat_rooms.room_id.
+
+Standalone Table:
+  - external_summary_cache has no hard FK to universities so arbitrary web-search
+    queries (including colleges outside the verified directory) can be cached.
+
+
+================================================================================
+PHASE 5: FUNCTIONALITY-TO-TABLE MAPPING
+================================================================================
+
+1. FUNCTIONALITY: Email OTP 2-Step Verification (/api/otp/send, /api/otp/verify, /api/auth/2fa/*)
+   Tables involved:
+   - otp_verifications, students
+   Operations:
+   - SELECT recent otp_verifications by email to enforce 60s resend cooldown and
+     IP request limits.
+   - UPDATE prior unconsumed rows (is_consumed = 1) and INSERT new hashed OTP
+     challenge (salt, HMAC-SHA256 hash, expires_at).
+   - SELECT active challenge by email/challenge_uuid, increment attempts on wrong
+     code, or mark is_consumed = 1 on success.
+
+2. FUNCTIONALITY: Student Onboarding & Login (Login.jsx)
+   Tables involved:
+   - students, student_academic_profiles, universities, student_settings
+   Operations:
+   - GET /api/username/check -> SELECT students WHERE username = ? (excluding self).
+   - New Student submit -> INSERT/UPDATE students (role = 'reader', Gmail email,
+     username, full_name, two_factor_verified = 1) + INSERT default student_settings.
+   - College Student submit -> SELECT/INSERT universities by slug + INSERT/UPDATE
+     students (role = 'verifiedStudent', .edu.in email) + UPSERT
+     student_academic_profiles (university_id, course, branch, graduating_year,
+     semester, verification_status = 'verified') + INSERT default student_settings.
+
+3. FUNCTIONALITY: Navbar Account Modal & Live Badge (Nanbar.jsx)
+   Tables involved:
+   - students, student_academic_profiles, universities, chat_requests,
+     chat_room_members, chat_messages
+   Operations:
+   - RETRIEVE joined student + academic profile + university name for modal rows.
+   - COUNT pending chat_requests (receiver_student_id = me AND status = 'pending')
+     + COUNT unread chat_messages (created_at > last_read_at) for groups badge.
+
+4. FUNCTIONALITY: Student Discovery, Recommendations & Search (UniversitySearch.jsx)
+   Tables involved:
+   - students, student_academic_profiles, universities, chat_rooms,
+     chat_room_members, chat_requests
+   Operations:
+   - SELECT all other active students joined with student_academic_profiles and
+     universities, filtering in SQL/app by username, branch, course,
+     graduating_year, semester, university, or public_uid.
+   - For recommendations: filter out students already connected via DM chat_rooms
+     or pending DM chat_requests, then rank by online presence, semester >= 4,
+     and matching university_id.
+
+5. FUNCTIONALITY: Sending, Cancelling & Responding to DM Invites (Groups.jsx, GroupRequests.jsx)
+   Tables involved:
+   - chat_requests, chat_rooms, chat_room_members, students
+   Operations:
+   - Send DM: CHECK existing DM in chat_rooms (via dm_pair_hash) and check
+     inverse pending row in chat_requests; either auto-accept inside a
+     transaction or INSERT pending row into chat_requests.
+   - Cancel sent request: UPDATE chat_requests SET status = 'cancelled',
+     active_dm_key = NULL WHERE request_uuid = ? AND sender_student_id = ?.
+   - Accept DM: UPDATE chat_requests SET status = 'accepted' + INSERT chat_rooms
+     (type = 'dm') + INSERT 2 rows in chat_room_members.
+   - Decline DM: UPDATE chat_requests SET status = 'declined'.
+
+6. FUNCTIONALITY: Study Group Creation & Member Invites (UniversitySearch.jsx, GroupChat.jsx)
+   Tables involved:
+   - chat_rooms, chat_room_members, chat_requests, students
+   Operations:
+   - Create group: INSERT chat_rooms (type = 'group', group_name, topic,
+     created_by_student_id) + INSERT creator into chat_room_members (role='owner')
+     + BULK INSERT pending group invites into chat_requests (room_id set).
+   - Invite member to existing group: Verify inviter is in chat_room_members ->
+     verify target is not already a member & no pending invite exists -> INSERT
+     into chat_requests.
+   - Accept group invite: UPDATE chat_requests + INSERT acceptor into
+     chat_room_members (role = 'member').
+
+7. FUNCTIONALITY: Saved Groups List & Removing Chats/Leaving Groups (GroupRequests.jsx, Groups.jsx)
+   Tables involved:
+   - chat_rooms, chat_room_members, chat_messages, chat_requests, students
+   Operations:
+   - Retrieve saved rooms: SELECT rooms via chat_room_members WHERE student_id = ?
+     joined with member list and latest message per room, ordered by last_message_at DESC.
+   - Remove DM chat: DELETE FROM chat_rooms (cascades chat_room_members &
+     chat_messages) and clean up matching DM chat_requests.
+   - Leave Group: DELETE FROM chat_room_members WHERE room_id = ? AND student_id = ?;
+     if remaining count = 0, DELETE FROM chat_rooms.
+
+8. FUNCTIONALITY: Real-Time Group Chat, History & Username Change Notices (GroupChat.jsx, groupsChat.js)
+   Tables involved:
+   - chat_rooms, chat_room_members, chat_messages, students
+   Operations:
+   - Load history: Verify membership in chat_room_members -> SELECT last 500
+     chat_messages WHERE room_id = ? ORDER BY created_at ASC -> UPDATE
+     chat_room_members.last_read_at.
+   - Send message: Verify membership -> INSERT into chat_messages -> UPDATE
+     chat_rooms.last_message_at.
+   - Change username with notification permission: UPDATE students.username -> if
+     notifyChats = true, INSERT 'system' message into chat_messages for every
+     room_id in chat_room_members belonging to that student.
+
+9. FUNCTIONALITY: Review Submission, Anonymous Toggle & Moderation (Review.jsx, ReviewForm.jsx, reviewApi.js)
+   Tables involved:
+   - reviews, review_category_ratings, students, student_academic_profiles, universities
+   Operations:
+   - Verify logged-in user has account_role = 'verifiedStudent' and
+     verification_status = 'verified'.
+   - INSERT review row (moderation_status = 'pending') + BULK INSERT provided
+     ratings into review_category_ratings inside one transaction.
+   - Moderator approval: UPDATE reviews SET moderation_status = 'approved',
+     moderated_at = NOW() WHERE review_id = ?.
+
+10. FUNCTIONALITY: Public Review Feed, Filters & Sorting (Feed.jsx)
+    Tables involved:
+    - reviews, review_category_ratings, universities, students
+    Operations:
+    - SELECT approved reviews joined with universities and LEFT JOINED with
+      students (suppressing author name when is_anonymous = 1) + fetch associated
+      review_category_ratings.
+    - Filter by university_id and topic; sort by created_at DESC/ASC or
+      overall_rating DESC/ASC.
+
+11. FUNCTIONALITY: External AI Review Summary (ExternalSummary.jsx, summaryService.js)
+    Tables involved:
+    - external_summary_cache
+    Operations:
+    - SELECT by cache_key WHERE expires_at > NOW().
+    - On cache miss, fetch web results (Serper/Tavily) + summarize (Groq/Gemini)
+      and UPSERT into external_summary_cache with expires_at = NOW() + 24 hours.
+
+12. FUNCTIONALITY: Settings, Look/Privacy Customization & Followed Colleges (Settings.jsx)
+    Tables involved:
+    - student_settings, student_followed_universities, students, student_academic_profiles
+    Operations:
+    - SELECT student_settings + student_followed_universities on Settings load.
+    - UPDATE student_settings on debounced autosave (replaces api.saveSettings).
+    - INSERT/DELETE student_followed_universities when toggling college chips.
+    - UPDATE students.username and/or student_academic_profiles.semester when
+      edited in Personal tab.
+
+
+================================================================================
+PHASE 6: NORMALIZATION AND DATABASE DESIGN
+================================================================================
+
+6.1 First Normal Form (1NF) - Atomic Columns & Zero Repeating Groups
+-------------------------------------------------------------------
+Violations Found in Existing App Data:
+  - store.rooms[id].members in groups-store.json stores an array of emails in
+    one field. -> Resolved into atomic rows in chat_room_members.
+  - settings.alerts.follow in Settings.jsx stores an array of college IDs
+    ['a','b']. -> Resolved into atomic rows in student_followed_universities.
+  - review.categoryRatings stores a variable key-value map ({teaching: 5,
+    infra: 4, ...}). -> Resolved into atomic rows in review_category_ratings.
+
+6.2 Second Normal Form (2NF) - Eliminating Partial Dependencies
+---------------------------------------------------------------
+- Every table with a composite primary key (student_followed_universities,
+  review_category_ratings, chat_room_members) has been checked:
+  * student_followed_universities (PK: student_id, university_id): created_at
+    depends on the whole follow relationship, not one half.
+  * review_category_ratings (PK: review_id, category_code): rating depends on
+    both the specific review AND the specific category.
+  * chat_room_members (PK: room_id, student_id): member_role, last_read_at, and
+    joined_at depend on that specific student's membership in that specific room.
+- Single-column surrogate PK tables automatically satisfy 2NF.
+
+6.3 Third Normal Form (3NF) - Eliminating Transitive Dependencies
+-----------------------------------------------------------------
+- Separating universities out of student_academic_profiles and reviews ensures
+  university attributes (slug, official name, email_domain, city, state) are NOT
+  repeated on every student or review row (reviews -> university_id -> name).
+- Separating student_academic_profiles from students ensures academic fields
+  (university_id, course, branch, graduating_year, semester) do not create
+  sparse nullable attributes for reader accounts.
+- Separating student_settings from students isolates UI/privacy/alert settings
+  from authentication identity.
+
+6.4 Boyce-Codd Normal Form (BCNF) Verification
+----------------------------------------------
+- In every table, every non-trivial functional dependency X -> Y has X as a
+  superkey:
+  * students: student_id, email, public_uid, and non-null username are all
+    candidate keys determining the row.
+  * universities: university_id, slug, and name are candidate keys.
+  * chat_rooms: room_id, room_key, and non-null dm_pair_hash are candidate keys.
+
+6.5 Intentional & Justified Denormalizations
+--------------------------------------------
+1. chat_messages.sender_display_snapshot:
+   - Strictly speaking, sender display name could be derived by joining students.
+   - Justification: In groupsChat.js, when a student changes username WITHOUT
+     notifying chats (notifyChats = false), existing messages keep the sender
+     label shown when sent, and deleted accounts preserve historical attribution.
+2. chat_rooms.last_message_at:
+   - Derivable from MAX(chat_messages.created_at) per room_id.
+   - Justification: Avoids scanning/aggregating thousands of chat_messages rows
+     just to sort a student's "Your saved groups" list newest-first.
+3. external_summary_cache.*_json columns:
+   - Positives, complaints, conflicts, and sources are stored as MySQL JSON
+     rather than 4 extra normalized cache child tables.
+   - Justification: Pure 24-hour disposable response cache for third-party web
+     snippets; always written and read as a single atomic unit and purged on TTL.
+4. reviews.course_label / department_label / study_year_label:
+   - Kept on reviews rather than only pulling from student_academic_profiles
+     because students progress in semesters/years over time, whereas a review
+     should preserve what the student studied when they wrote the review.
+
+
+================================================================================
+PHASE 7: INDEXING STRATEGY
+================================================================================
+
+1. universities:
+   - PK: university_id
+   - UK: slug, name (instant lookup during registration & review normalization)
+   - IDX_universities_domain (email_domain): instant college auto-detection from
+     .edu.in domain on login.
+
+2. students:
+   - PK: student_id
+   - UK: email (O(1) OTP verification and login lookup)
+   - UK: username (O(1) GET /api/username/check collision checks)
+   - UK: public_uid (instant #id search/profile resolution)
+   - IDX_students_role_name (account_role, full_name): speeds up Groups sorting
+     where verifiedStudents appear first and reader recommendations are filtered.
+
+3. student_academic_profiles:
+   - PK/FK: student_id
+   - IDX_acad_uni_sem (university_id, verification_status, semester): accelerates
+     Groups recommendations ("Same university · Senior · Sem 4+") and verified
+     college lookup.
+   - FULLTEXT / composite indexes on (course, branch, graduating_year) if userbase
+     grows beyond client-side search filtering.
+
+4. otp_verifications:
+   - PK: otp_id
+   - UK: challenge_uuid (2FA verification by challengeId)
+   - IDX_otp_email_created (email, created_at DESC): fast lookup of latest OTP
+     for /api/otp/verify and 60s resend cooldown validation.
+   - IDX_otp_ip_created (request_ip, created_at): fast IP rate-limit checks.
+   - IDX_otp_expires (expires_at): efficient batch cleanup of expired OTPs.
+
+5. student_settings & student_followed_universities:
+   - PK covers primary lookups; add IDX_followed_uni (university_id) so alert
+     fan-out when a review is approved for university X finds followers quickly.
+
+6. reviews & review_category_ratings:
+   - PK: review_id; UK: public_review_code
+   - IDX_reviews_feed_newest (moderation_status, created_at DESC): primary public
+     feed query ("Newest first" approved reviews).
+   - IDX_reviews_feed_uni_topic (moderation_status, university_id, topic, created_at DESC):
+     covers Feed.jsx university + topic filters simultaneously.
+   - IDX_reviews_feed_rating (moderation_status, overall_rating DESC, created_at DESC):
+     covers "Highest rated" / "Lowest rated" sorts.
+   - IDX_reviews_author (author_student_id, created_at DESC): "My reviews" &
+     abuse/moderation inspection.
+
+7. external_summary_cache:
+   - PK: cache_id; UK: cache_key (O(1) lookup before rate limiter).
+   - IDX_summary_expires (expires_at): periodic cleanup of stale 24h rows.
+
+8. chat_rooms:
+   - PK: room_id; UK: room_key, dm_pair_hash.
+   - IDX_rooms_last_msg (last_message_at DESC).
+
+9. chat_room_members:
+   - PK: (room_id, student_id).
+   - IDX_members_student (student_id, room_id): lists all rooms a student belongs
+     to on Socket.IO reconnect and builds saved rooms snapshot.
+
+10. chat_requests:
+    - PK: request_id; UK: request_uuid, active_dm_key, active_group_key.
+    - IDX_req_receiver_status (receiver_student_id, status, created_at DESC):
+      powers "Requests received" tab & Navbar pending badge count.
+    - IDX_req_sender_status (sender_student_id, status, created_at DESC):
+      powers "Requests sent" tab.
+
+11. chat_messages:
+    - PK: message_id; UK: message_uuid.
+    - IDX_msg_room_time (room_id, created_at ASC): retrieves room chat history in
+      chronological order and evaluates unread count (`created_at > last_read_at`).
+
+
+================================================================================
+PHASE 8: IMPORTANT DATABASE DESIGN DECISIONS
+================================================================================
+
+1. Unified `students` Table vs Separate `users` + `students` Tables:
+   - Decision: Use one `students` table with `account_role ENUM('reader','verifiedStudent')`
+     and a 1:0..1 `student_academic_profiles` extension table.
+   - Justification: Every user in Unfiltered-U is either a New Student or a
+     College Student; both share OTP login, unique `@username`, Navbar pill,
+     Settings, and Groups/DM chat. Two separate parent user tables would break
+     FK integrity in chat_messages, chat_requests, and student_settings.
+
+2. Admin Accounts Representation:
+   - Decision: No `admins` table is created because no admin auth, UI, or routes
+     exist in the codebase (review moderation is currently a prototype button).
+   - Future Path: When implementing real moderation, either add `'moderator'` /
+     `'admin'` to an RBAC role table/column or create a dedicated `admin_accounts`
+     table referencing `reviews.moderated_by` so student review flows stay
+     isolated from staff accounts.
+
+3. Separating Auth Identity from Academic Profile:
+   - Decision: Keep email, username, full_name, two_factor_verified in `students`,
+     and isolate university_id, course, branch, graduating_year, semester,
+     verification_status in `student_academic_profiles`.
+   - Justification: Prevents dozens of NULL columns for `reader` accounts and
+     mirrors Settings.jsx's distinction between New Student (username-only) vs
+     College Student (username + semester + read-only academic identity).
+
+4. Passwordless 2-Step Email OTP vs Password Credentials:
+   - Decision: No `password_hash` column is included because Login.jsx uses 100%
+     passwordless 2-step email OTP via Gmail SMTP / Resend (`otp_verifications`).
+   - Future Path: If password-based login is added later alongside OTP as true
+     2FA, add a nullable `password_hash` column (or `student_auth_credentials` table).
+
+5. Personal Email vs University Email Handling:
+   - Note from Code Audit: Earlier versions collected both `collegeEmail` and
+     `personalEmail` on College Student signup; in the current `unfiltered-u-main`
+     codebase (`Login.jsx` + `Settings.test.jsx`), `personalEmail` was explicitly
+     removed! New Students verify with Gmail (`email`), and College Students
+     verify directly with their `.edu.in` address (`email`). One primary `email`
+     column in `students` fits the actual app cleanly without redundant columns.
+
+6. Unified `chat_rooms` & `chat_requests` for Both DM and Study Groups:
+   - Decision: Use a single `chat_rooms` table (`room_type = 'dm'|'group'`) and
+     single `chat_requests` table (`request_type = 'dm'|'group'`).
+   - Justification: Directly mirrors `server/groupsChat.js` (`store.rooms`,
+     `store.requests`, `GroupRequests.jsx`, `GroupChat.jsx`), avoids duplicating
+     identical message/membership schemas, and enforces DM uniqueness via
+     `dm_pair_hash`.
+
+7. Group Ownership & Group Deletion Semantics:
+   - Decision: Represent ownership using `chat_room_members.member_role = 'owner'`
+     plus `chat_rooms.created_by_student_id` (`ON DELETE SET NULL`).
+   - Justification: Preserves `groupsChat.js` behavior where group rooms persist
+     when one member leaves and are deleted only when zero members remain.
+
+8. Anonymous Reviews Without Breaking Accountability:
+   - Decision: Store `author_student_id` + `is_anonymous` inside `reviews`.
+   - Justification: Replaces `localStorage["uu_priv"]` safely in SQL; backend
+     queries omit `author_student_id` and author name in public JSON responses
+     whenever `is_anonymous = 1`, fulfilling `Identity.jsx`'s privacy contract.
+
+9. Account Deletion Cascade Strategy:
+   - Soft-deactivation (`students.is_active = 0`) is strongly recommended in
+     production so published approved reviews and shared group conversations
+     remain intact. For hard DELETE on `students`: `otp_verifications`,
+     `student_settings`, `student_academic_profiles`, `student_followed_universities`,
+     `chat_room_members`, and `chat_requests` CASCADE; `chat_messages.sender_student_id`
+     and `chat_rooms.created_by_student_id` SET NULL; `reviews` RESTRICT (unless
+     explicit purge workflow removes them first).
+
+10. Timestamp Standard:
+    - Use `TIMESTAMP` (UTC-normalized in MySQL) for `created_at` / `updated_at`
+      across entity tables, `DATETIME(3)` on `chat_messages.created_at` and
+      `chat_rooms.last_message_at` / `chat_room_members.last_read_at` to preserve
+      millisecond ordering for rapid Socket.IO messages, and `DATETIME` on
+      `otp_verifications.expires_at` & `external_summary_cache.expires_at`.
+
+
+================================================================================
+PHASE 9: DATA MIGRATION REQUIREMENTS
+================================================================================
+
+1. server/data/groups-store.json -> MySQL Tables:
+   - `store.users` object (keyed by email):
+     * Each entry -> `students` (`public_uid` = `id`, `email`, `account_role` =
+       `role`, `full_name` = `name`, `username` = NULL if empty else `username`,
+       `two_factor_verified` = 1, `updated_at` = FROM_UNIXTIME(`updatedAt`/1000)).
+       (Verified existing record in repo: `hiteshsharma2029@gmail.com`, id
+       `e80120b6`, role `reader`, name `Hitesh Sharma`, username `user_745043`).
+     * Entries with `role = 'verifiedStudent'` -> also insert into `universities`
+       (normalized slug from `university` string) + `student_academic_profiles`
+       (`university_id`, `raw_university_name` = `university`, `course`,
+       `branch`, `graduating_year` = NULL if non-numeric else CAST, `semester`
+       = NULL if empty else CAST 1..8, `verification_status` = 'verified').
+   - `store.rooms` object:
+     * Each room -> `chat_rooms` (`room_key` = `id`, `room_type` = `type`,
+       `group_name` = `name`, `topic`, `created_by_student_id` resolved from
+       `createdBy` email, `dm_pair_hash` computed for `'dm'`).
+     * `room.members` array -> rows in `chat_room_members` (`member_role` =
+       'owner' if member email === `createdBy`, else 'member').
+   - `store.requests` array:
+     * Each entry -> `chat_requests` (`request_uuid` = `id`, `request_type` =
+       `type`, `room_id` resolved from `roomId`, `sender_student_id` from
+       `fromEmail`, `receiver_student_id` from `toEmail`, `status` = `status`).
+   - `store.messages` object (keyed by roomId):
+     * Each array item -> `chat_messages` (`message_uuid` = `id`, `room_id`
+       resolved from `roomId`, `sender_student_id` resolved from `senderEmail`,
+       `message_type` = `type` || 'user', `sender_display_snapshot` =
+       `senderName`, `body` = `text`, `created_at` from `createdAt` ms).
+
+2. server/data/summary-cache.json -> MySQL `external_summary_cache`:
+   - Each non-expired entry `{ t, v }` where `Date.now() - t < 24h` -> row in
+     `external_summary_cache` (`cache_key`, `university_query` = `v.university`,
+     `topic` = `v.topic`, `status` = `v.status`, `summary_text` = `v.summary`,
+     `positives_json`, `complaints_json`, `conflicts_json`, `sources_json`,
+     `evidence_note`, `generated_at`, `expires_at` = `t + 24h`).
+
+3. Browser localStorage Keys -> Migration / Deprecation Plan:
+   - `localStorage["uu_pub"]` + `localStorage["uu_priv"]` (Review Prototype):
+     * `uu_pub` array items map to `reviews` (`public_review_code` = `reviewId`,
+       `author_student_id` mapped via `uu_priv[reviewId]`, `university_id` mapped
+       via `collegeName`/`collegeId`, `topic`, `title`, `overall_rating`,
+       `liked_text`, `improvements_text`, `experience_text`, `hostel_notes`,
+       `food_notes`, `facilities_notes`, `course_label`, `department_label`,
+       `study_year_label`, `is_anonymous`, `moderation_status`, `created_at`).
+     * `review.categoryRatings` object keys map to rows in `review_category_ratings`.
+   - `localStorage["unfiltered.settings.v4"]`:
+     * `look.*`, `voice.*`, `alerts.cat.*`, `alerts.quiet.*` -> `student_settings`.
+     * `alerts.follow` -> `student_followed_universities`.
+     * `me.bio` -> `student_academic_profiles.bio` (after removing legacy
+       placeholder values `Sample College A..E` and syncing `semester`/`username`).
+   - `localStorage["uu_user"]` & `localStorage["unfiltered.user.v1"]`:
+     * Prototype browser-only auth state; MUST NOT be treated as trusted DB data.
+       Replace with server-issued authenticated session tokens backed by `students`.
+
+4. Static Frontend Constants -> Seed vs Code-Only:
+   - Should Seed into DB (Optional Initial Data):
+     * `src/components/Groups/GroupsData.js` -> `UNIVERSITIES` (`"Chitkara University"`)
+       can seed an initial `universities` row. Note: the 10 sample student IDs in
+       `UNIVERSITIES[0].students` are static placeholders and should NOT be inserted
+       into `students` as fake accounts without real emails.
+   - Should Remain Frontend/Validation Constants (NOT Separate DB Tables):
+     * `Settings.jsx` `MOODS` visual CSS math constants, `COLS`/`BRANCH`/`YEARS`
+       demo placeholders, `reviewConstants.js` `FLOW` onboarding copy, `CATS`,
+       and `TOPICS` enum labels.
+
+5. Temporary / Ephemeral Data That Must NOT Be Stored in MySQL:
+   - Typing indicators (`typingByRoom` in Redux / `groups:chat:typing`).
+   - Ephemeral Socket.IO connection IDs (`onlineSockets` Map).
+   - Client UI transient state (`toast`, `groupsIntroSeen`, `showIntro`, active
+     tab selection, search input `query`, Settings `Alerts` simulator `sim` logs,
+     Redux `active` page, `summaryCache` client mirror).
+   - IP rate-limiter sliding timestamps (`otpHits` and `uncachedHits` belong in
+     memory or Redis, not permanent MySQL tables).
+
+6. Required Data Cleaning Before Migration:
+   - Convert empty strings `""` for `username`, `graduatingYear`, `semester` in
+     `groups-store.json` into SQL `NULL` (prevents UNIQUE collisions and invalid
+     INT casts).
+   - Trim whitespace and lowercase all email addresses (`email`, `fromEmail`,
+     `toEmail`, `senderEmail`) prior to FK resolution.
+   - Strip `"Prospective Student"` / `"College Student"` generic fallback strings
+     before creating `universities` rows for `reader` accounts.
+
+
+================================================================================
+PHASE 10: FINAL DATABASE STRUCTURE SUMMARY & TEXTUAL ER DIAGRAM
+================================================================================
+
+10.1 Complete List of Proposed Tables (Total: 13 Tables)
+-------------------------------------------------------
+   1. universities
+   2. students
+   3. student_academic_profiles
+   4. otp_verifications
+   5. student_settings
+   6. student_followed_universities
+   7. reviews
+   8. review_category_ratings
+   9. external_summary_cache
+  10. chat_rooms
+  11. chat_room_members
+  12. chat_requests
+  13. chat_messages
+
+10.2 Primary Key Summary
+------------------------
+  - universities                  : university_id (BIGINT UNSIGNED, AI)
+  - students                      : student_id (BIGINT UNSIGNED, AI)
+  - student_academic_profiles     : student_id (BIGINT UNSIGNED, shared FK PK)
+  - otp_verifications             : otp_id (BIGINT UNSIGNED, AI)
+  - student_settings              : student_id (BIGINT UNSIGNED, shared FK PK)
+  - student_followed_universities : (student_id, university_id) [Composite PK]
+  - reviews                       : review_id (BIGINT UNSIGNED, AI)
+  - review_category_ratings       : (review_id, category_code) [Composite PK]
+  - external_summary_cache        : cache_id (BIGINT UNSIGNED, AI)
+  - chat_rooms                    : room_id (BIGINT UNSIGNED, AI)
+  - chat_room_members             : (room_id, student_id) [Composite PK]
+  - chat_requests                 : request_id (BIGINT UNSIGNED, AI)
+  - chat_messages                 : message_id (BIGINT UNSIGNED, AI)
+
+10.3 Foreign Key Summary
+------------------------
+  - student_academic_profiles.student_id          -> students(student_id) [CASCADE/CASCADE]
+  - student_academic_profiles.university_id       -> universities(university_id) [SET NULL/CASCADE]
+  - otp_verifications.student_id                  -> students(student_id) [CASCADE/CASCADE]
+  - student_settings.student_id                   -> students(student_id) [CASCADE/CASCADE]
+  - student_followed_universities.student_id      -> students(student_id) [CASCADE/CASCADE]
+  - student_followed_universities.university_id   -> universities(university_id) [CASCADE/CASCADE]
+  - reviews.author_student_id                     -> students(student_id) [RESTRICT/CASCADE]
+  - reviews.university_id                         -> universities(university_id) [RESTRICT/CASCADE]
+  - review_category_ratings.review_id             -> reviews(review_id) [CASCADE/CASCADE]
+  - chat_rooms.created_by_student_id              -> students(student_id) [SET NULL/CASCADE]
+  - chat_room_members.room_id                     -> chat_rooms(room_id) [CASCADE/CASCADE]
+  - chat_room_members.student_id                  -> students(student_id) [CASCADE/CASCADE]
+  - chat_requests.room_id                         -> chat_rooms(room_id) [CASCADE/CASCADE]
+  - chat_requests.sender_student_id               -> students(student_id) [CASCADE/CASCADE]
+  - chat_requests.receiver_student_id             -> students(student_id) [CASCADE/CASCADE]
+  - chat_messages.room_id                         -> chat_rooms(room_id) [CASCADE/CASCADE]
+  - chat_messages.sender_student_id               -> students(student_id) [SET NULL/CASCADE]
+
+10.4 Unique Key Summary
+-----------------------
+  - universities            : slug, name
+  - students                : email, username (NULL allowed), public_uid
+  - otp_verifications       : challenge_uuid
+  - reviews                 : public_review_code
+  - external_summary_cache  : cache_key
+  - chat_rooms              : room_key, dm_pair_hash (NULL for groups)
+  - chat_requests           : request_uuid, active_dm_key, active_group_key
+  - chat_messages           : message_uuid
+  - Composite PKs           : student_followed_universities, review_category_ratings,
+                              chat_room_members
+
+10.5 Junction Tables (Resolving M:N Relationships)
+--------------------------------------------------
+  1. student_followed_universities  (students M:N universities)
+  2. chat_room_members              (students M:N chat_rooms)
+  3. chat_requests                  (students M:N students & chat_rooms invitations)
+
+10.6 Dependency Order for Creating Tables
+-----------------------------------------
+  Step 1 (Independent)    : universities, students, external_summary_cache
+  Step 2 (Level 1 Deps)   : student_academic_profiles, otp_verifications,
+                            student_settings, student_followed_universities,
+                            reviews, chat_rooms
+  Step 3 (Level 2 Deps)   : review_category_ratings, chat_room_members,
+                            chat_requests, chat_messages
+
+10.7 Dependency Order for Dropping Tables (Reverse Topological Order)
+---------------------------------------------------------------------
+  Step 1 (Leaf Tables)    : chat_messages, chat_requests, chat_room_members,
+                            review_category_ratings, student_followed_universities,
+                            student_settings, otp_verifications,
+                            student_academic_profiles
+  Step 2 (Mid Entities)   : chat_rooms, reviews
+  Step 3 (Root Entities)  : students, universities, external_summary_cache
+
+10.8 Textual ER Diagram
+-----------------------
+
+  external_summary_cache  (standalone 24h AI cache by university|topic key)
+
+
+  universities
+     |
+     |<-- (1:M) -- student_academic_profiles -- (0..1:1) --> students
+     |                                                          |
+     |<-- (M:N via student_followed_universities) ------------->|
+     |                                                          |---- (1:1) --> student_settings
+     |<-- (1:M) -- reviews <-- (1:M) ---------------------------|---- (1:M) --> otp_verifications
+                      |                                         |
+                      |---- (1:M) --> review_category_ratings   |---- (1:M) --> chat_rooms (creator)
+                                                                |                   ^
+                                                                |---- (M:N via chat_room_members)
+                                                                |                   |
+                                                                |---- (M:N via chat_requests)
+                                                                |                   |
+                                                                |---- (1:M) --> chat_messages
+
+10.9 Unresolved Questions & Assumptions Requiring Developer Confirmation
+------------------------------------------------------------------------
+  1. College Verification Source: `unfiltered-u-main` accepts any valid *.edu.in
+     email via OTP (students.json is not present). Should production restrict to
+     an approved `universities.email_domain` whitelist or keep open *.edu.in?
+  2. One Review vs Multiple Reviews per Student/University: Confirm whether a
+     verified student may submit multiple reviews for the same college (e.g. across
+     different topics) or at most one overall review (requiring a UNIQUE constraint).
+  3. Moderator / Admin Workflow: `approvePending()` is currently a client-side
+     prototype button. Clarify whether real moderation will use a role inside
+     `students` or a separate `admin_accounts` table.
+  4. Review Identity Unification: Confirm that `localStorage["uu_user"]` should
+     be retired so logged-in `verifiedStudent` accounts submit reviews directly
+     without re-entering their college in the prototype `VerifyCollege` card.
+  5. Chat Retention Policy: `groupsChat.js` currently caps rooms at 500 messages
+     (`MAX_MESSAGES_PER_ROOM`). Decide whether MySQL retains full message history
+     with cursor pagination or enforces archival pruning.
+  6. Legacy `Settings.jsx` Sample Data: Confirm that `COLS` ('Sample College A..E')
+     and `BRANCH` sample keys should be migrated directly to live `universities`
+     records when backed by MySQL.
+================================================================================
+END OF DOCUMENT
+================================================================================
