@@ -1,7 +1,11 @@
 
 .uu-groups-intro {
   position: fixed;
+<<<<<<< HEAD
   inset: var(--uu-nav-offset, var(--nav-h, 0px)) 0 0;
+=======
+  inset: var(--nav-h, 0px) 0 0;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   z-index: 20;
   display: grid;
   place-items: center;
@@ -163,8 +167,13 @@
 
 .uu-gi-skip {
   position: absolute;
+<<<<<<< HEAD
   right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
+=======
+  right: 20px;
+  bottom: 20px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   z-index: 2;
   padding: 9px 16px;
   border: 1px solid rgba(255, 255, 255, 0.3);

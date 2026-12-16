@@ -69,9 +69,15 @@
 .uu-settings .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);align-content:start}
 @media(min-width:1000px){
   .uu-settings .cols{grid-template-columns:minmax(0,1fr) 380px;gap:var(--s4)}
+<<<<<<< HEAD
   .uu-settings .sticky{position:sticky;top:calc(var(--uu-nav-offset, 78px) + 16px);max-height:calc(100dvh - var(--uu-nav-offset, 78px) - 32px);overflow-y:auto;overflow-x:hidden;padding:2px;margin:-2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
 }
 .uu-settings .livebar{position:sticky;top:calc(var(--uu-nav-offset, 0px) + 8px);z-index:15;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--s2);padding:12px 20px;border-radius:999px;background:rgba(8,8,10,.94);border:1px solid rgba(255,255,255,.3);font-size:.84rem;cursor:pointer;width:100%;color:#fff;text-align:left}
+=======
+  .uu-settings .sticky{position:sticky;top:96px;max-height:calc(100vh - 112px);overflow-y:auto;overflow-x:hidden;padding:2px;margin:-2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
+}
+.uu-settings .livebar{position:sticky;top:var(--topH,64px);z-index:15;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--s2);padding:12px 20px;border-radius:999px;background:rgba(8,8,10,.94);border:1px solid rgba(255,255,255,.3);font-size:.84rem;cursor:pointer;width:100%;color:#fff;text-align:left}
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 .uu-settings .livebar span:first-child{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .uu-settings .livebar span:last-child{color:var(--muted);font-size:.7rem;text-transform:uppercase;letter-spacing:.14em;flex:none}
 @media(min-width:1000px){.uu-settings .livebar{display:none}}
@@ -94,7 +100,10 @@
 .uu-settings .err:empty{min-height:0;margin:0}
 .uu-settings .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
 .uu-settings .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+<<<<<<< HEAD
 @media(max-width:600px){.uu-settings .grid2{grid-template-columns:minmax(0,1fr)}}
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 @media(max-width:560px){.uu-settings .grid3{grid-template-columns:minmax(0,1fr)}}
 .uu-settings .seg{position:relative;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--field);border:1px solid var(--line);border-radius:999px;padding:3px;max-width:100%}
 .uu-settings .seg.full{display:grid;width:100%}
@@ -296,6 +305,7 @@
   position: relative;
   z-index: 2;
   display: flex;
+<<<<<<< HEAD
   flex-wrap: wrap;
   align-items: center;
   gap: 12px clamp(12px, 1.6vw, 24px);
@@ -303,11 +313,22 @@
   width: 100%;
   max-width: 1120px;
   margin-inline: auto;
+=======
+  align-items: center;
+  gap: clamp(12px, 1.6vw, 24px);
+  padding: 24px clamp(20px, 3vw, 48px) 12px;
+  width: 100%;
+  max-width: 100%;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   min-width: 0;
 }
 
 .uu-settings .settings-brand {
+<<<<<<< HEAD
   flex: 1 1 420px;
+=======
+  flex: 1 1 auto;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   min-width: 0;
   margin-right: auto;
 }
@@ -361,10 +382,17 @@
   min-width: 0;
 }
 
+<<<<<<< HEAD
 @media (max-width: 1080px) {
   .uu-settings .settings-top {
     flex-wrap: wrap;
     align-items: center;
+=======
+@media (max-width: 900px) {
+  .uu-settings .settings-top {
+    flex-wrap: wrap;
+    align-items: flex-start;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 
   .uu-settings .settings-brand {
@@ -372,6 +400,7 @@
     order: 0;
   }
 
+<<<<<<< HEAD
   .uu-settings .settings-top .btn.sec {
     order: 1;
   }
@@ -382,10 +411,19 @@
 
   .uu-settings .settings-top .status {
     order: 3;
+=======
+  .uu-settings .settings-top .search {
+    order: 1;
+  }
+
+  .uu-settings .settings-top .status {
+    order: 2;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
     align-self: center;
   }
 
   .uu-settings .settings-brand .hero h1 {
+<<<<<<< HEAD
     font-size: clamp(2.6rem, 7.5vw, 4.5rem);
   }
 }
@@ -411,17 +449,28 @@
   .uu-settings .seg.tabs button[aria-selected=true] {
     background: #fff;
     color: #000;
+=======
+    font-size: clamp(2.8rem, 8vw, 4.5rem);
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 }
 
 @media (max-width: 560px) {
   .uu-settings .settings-top {
+<<<<<<< HEAD
     padding: 16px 14px 10px;
+=======
+    padding: 18px 16px 10px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
     gap: 10px;
   }
 
   .uu-settings .settings-brand .hero h1 {
+<<<<<<< HEAD
     font-size: clamp(2rem, 9.5vw, 3.2rem);
+=======
+    font-size: clamp(2.4rem, 10vw, 3.5rem);
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 
   .uu-settings .settings-top .status {
@@ -429,6 +478,7 @@
   }
 
   .uu-settings .wrap {
+<<<<<<< HEAD
     padding-left: 14px;
     padding-right: 14px;
   }
@@ -496,5 +546,9 @@
 
   .uu-settings .rows .row {
     gap: 12px;
+=======
+    padding-left: 16px;
+    padding-right: 16px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 }

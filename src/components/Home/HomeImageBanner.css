@@ -171,6 +171,7 @@
 
 @media (max-width: 640px) {
   .home-image-banner {
+<<<<<<< HEAD
     width: calc(100% - 28px);
     margin-top: 32px;
   }
@@ -178,12 +179,26 @@
   .home-image-banner__placeholder {
     min-height: 250px;
     aspect-ratio: 4 / 3;
+=======
+    width: calc(100% - 32px);
+    margin-top: 36px;
+  }
+
+  .home-image-banner__placeholder {
+    min-height: 300px;
+    aspect-ratio: 4 / 5;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
     border-radius: 18px;
   }
 
   .home-image-banner__image {
+<<<<<<< HEAD
     min-height: 200px;
     aspect-ratio: 16 / 10;
+=======
+    min-height: 240px;
+    aspect-ratio: 4 / 5;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
     border-radius: 18px;
   }
 
@@ -202,11 +217,15 @@
   }
 
   .home-image-banner__copy {
+<<<<<<< HEAD
     padding: 20px;
   }
 
   .home-image-banner__copy p {
     font-size: clamp(1.45rem, 6vw, 2.2rem);
+=======
+    padding: 24px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 
   .home-image-banner__caption {
@@ -216,6 +235,7 @@
   }
 
   .home-image-banner__index {
+<<<<<<< HEAD
     top: 16px;
     right: 18px;
   }
@@ -224,6 +244,10 @@
 @media (max-width: 380px) {
   .home-image-banner {
     width: calc(100% - 24px);
+=======
+    top: 18px;
+    right: 20px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 }
 

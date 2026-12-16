@@ -21,7 +21,11 @@ html, body {
   min-height: 100%;
   background: #000;
   color: #fff;
+<<<<<<< HEAD
   overflow-x: clip;
+=======
+  overflow-x: hidden;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   overflow-y: auto;
 }
 
@@ -32,7 +36,11 @@ body { font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; -we
 
 .intro {
   --reveal: 2.6s;
+<<<<<<< HEAD
   --size: clamp(1.45rem, min(8.2vw, 13.5vh), 7.25rem);
+=======
+  --size: clamp(1.7rem, 8.6vw, 7.25rem);
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   --from: .52em;
   --to: .3em;
   position: fixed;
@@ -40,7 +48,10 @@ body { font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; -we
   z-index: 1;
   display: grid;
   place-items: center;
+<<<<<<< HEAD
   padding-inline: 16px;
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 }
 
 
@@ -207,6 +218,7 @@ body { font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; -we
 }
 
 @media (max-width: 600px) {
+<<<<<<< HEAD
   .tag {
     width: min(max-content, 90vw);
     white-space: normal;
@@ -225,6 +237,12 @@ body { font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; -we
   }
 }
 
+=======
+  .tag { font-size: .95rem; --from: .36em; --to: .2em; }
+  .intro.s2 .u.r { margin-left: .18em; }
+}
+
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .001s !important; transition-delay: 0s !important; }
 }

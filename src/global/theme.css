@@ -54,6 +54,7 @@
 
 html {
   min-height: 100%;
+<<<<<<< HEAD
   min-width: 0;
   overflow-x: clip;
   scroll-behavior: smooth;
@@ -67,6 +68,16 @@ body {
   min-height: 100dvh;
   margin: 0;
   overflow-x: clip;
+=======
+  scroll-behavior: smooth;
+  background: var(--uu-bg);
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   background: transparent;
   color: var(--uu-text);
   font-family: var(--uu-font);
@@ -120,19 +131,25 @@ img {
 
 #root {
   min-height: 100vh;
+<<<<<<< HEAD
   min-height: 100dvh;
   width: 100%;
   min-width: 0;
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   isolation: isolate;
 }
 
 .uu-app-shell {
   position: relative;
   min-height: 100vh;
+<<<<<<< HEAD
   min-height: 100dvh;
   width: 100%;
   min-width: 0;
   overflow-x: clip;
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   color: var(--uu-text);
   background: transparent;
 }
@@ -141,9 +158,12 @@ img {
   position: relative;
   z-index: 1;
   min-height: 100vh;
+<<<<<<< HEAD
   min-height: 100dvh;
   width: 100%;
   min-width: 0;
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 }
 
 .uu-card {
@@ -222,12 +242,15 @@ img {
   }
 }
 
+<<<<<<< HEAD
 @media (max-width: 380px) {
   .uu-container {
     width: min(100% - 20px, 1200px);
   }
 }
 
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

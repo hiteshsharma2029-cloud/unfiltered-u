@@ -1,8 +1,12 @@
 
 .uu-settings .settings-hero {
+<<<<<<< HEAD
   width: 100%;
   margin-inline: 0;
   padding: clamp(32px, 5vh, 64px) 0 24px;
+=======
+  padding: clamp(52px, 8vh, 88px) 0 42px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   position: relative;
 }
 
@@ -83,6 +87,7 @@
 
 @media (max-width: 640px) {
   .uu-settings .settings-hero {
+<<<<<<< HEAD
     padding: 36px 0 24px;
   }
 
@@ -96,6 +101,21 @@
     line-height: 1.02;
     letter-spacing: -0.05em;
     margin-bottom: 14px;
+=======
+    padding: 42px 0 30px;
+  }
+
+  .uu-settings .settings-hero .uu-hero__eyebrow {
+    margin-bottom: 18px;
+    letter-spacing: 0.22em;
+  }
+
+  .uu-settings .settings-hero .uu-hero__title {
+    font-size: clamp(2.8rem, 11vw, 4.2rem);
+    line-height: 1.02;
+    letter-spacing: -0.055em;
+    margin-bottom: 18px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 }
 

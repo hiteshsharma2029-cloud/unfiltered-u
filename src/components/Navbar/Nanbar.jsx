@@ -312,6 +312,7 @@ export default function Navbar() {
   const navigation = useContext(NavContext);
   const [hidden, setHidden] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+<<<<<<< HEAD
   const headerRef = useRef(null);
 
   useEffect(() => {
@@ -341,6 +342,8 @@ export default function Navbar() {
       root.style.removeProperty("--uu-nav-offset");
     };
   }, [hidden]);
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 
   if (!navigation) {
     throw new Error(
@@ -373,7 +376,10 @@ export default function Navbar() {
   return (
     <>
       <header
+<<<<<<< HEAD
         ref={headerRef}
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
         className={`navbar ${hidden ? "navbar-hidden" : ""}`}
         data-solid
       >
@@ -431,6 +437,7 @@ export default function Navbar() {
             </ul>
           </nav>
         </div>
+<<<<<<< HEAD
 
         <button
           type="button"
@@ -441,6 +448,8 @@ export default function Navbar() {
         >
           {hidden ? "▼" : "▲"}
         </button>
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
       </header>
 
       {user && accountOpen && (
@@ -454,6 +463,19 @@ export default function Navbar() {
           onLogout={logout}
         />
       )}
+<<<<<<< HEAD
+=======
+
+      <button
+        type="button"
+        className={`nav-toggle ${hidden ? "is-hidden" : ""}`}
+        onClick={() => setHidden((previous) => !previous)}
+        aria-label={hidden ? "Show navigation" : "Hide navigation"}
+        aria-expanded={!hidden}
+      >
+        {hidden ? "▼" : "▲"}
+      </button>
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
     </>
   );
 }

@@ -338,6 +338,7 @@
 }
 
 @media (max-width: 420px) {
+<<<<<<< HEAD
   .uu-login-page {
     padding: max(18px, env(safe-area-inset-top)) 12px max(20px, env(safe-area-inset-bottom));
   }
@@ -381,6 +382,17 @@
 
   .uu-login-page .done dd {
     text-align: left;
+=======
+  .uu-login-page .card {
+    padding: 22px 18px 20px;
+    border-radius: 20px;
+  }
+
+  .uu-login-page .tag {
+    font-size: 0.78rem;
+    letter-spacing: 0.18em;
+    text-indent: 0.18em;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 }
 
@@ -488,9 +500,13 @@
 
 .uu-login-modal {
   width: min(440px, 100%);
+<<<<<<< HEAD
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
   padding: clamp(18px, 4vw, 24px);
+=======
+  padding: 24px;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   border: 1px solid var(--uu-border, rgba(255, 255, 255, 0.16));
   border-radius: var(--uu-radius-lg, 22px);
   background: var(--uu-surface, rgba(18, 24, 42, 0.96));

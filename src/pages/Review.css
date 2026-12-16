@@ -18,7 +18,10 @@
   width: 100%;
   min-width: 0;
   min-height: 100vh;
+<<<<<<< HEAD
   overflow-x: clip;
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   color: var(--review-text);
   background: transparent;
   font-family: inherit;
@@ -879,7 +882,11 @@
   }
 
   .uu-reviews .review-section {
+<<<<<<< HEAD
     padding: 48px 0;
+=======
+    padding: 58px 0;
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
   }
 
   .uu-reviews .review-grid-two,
@@ -912,6 +919,7 @@
   .uu-reviews .review-external__heading {
     flex-wrap: wrap;
   }
+<<<<<<< HEAD
 
   .uu-reviews .review-rating-row {
     flex-wrap: wrap;
@@ -942,6 +950,8 @@
     padding: 16px;
     border-radius: 18px;
   }
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 }
 
 @media (prefers-reduced-motion: reduce) {

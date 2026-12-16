@@ -40,10 +40,17 @@ function AccessNotice({ title, message, navigate, showLogin = true }) {
       className="uu-route-placeholder"
       aria-labelledby="uu-access-title"
       style={{
+<<<<<<< HEAD
         width: "min(calc(100% - 32px), 1120px)",
         minHeight: "60vh",
         marginInline: "auto",
         paddingBlock: "clamp(48px, 10vh, 120px)",
+=======
+        width: "min(calc(100% - 48px), 1120px)",
+        minHeight: "60vh",
+        marginInline: "auto",
+        paddingBlock: "clamp(72px, 12vh, 140px)",
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
         color: "var(--uu-text, #fff)",
       }}
     >
@@ -64,11 +71,18 @@ function AccessNotice({ title, message, navigate, showLogin = true }) {
         id="uu-access-title"
         style={{
           margin: 0,
+<<<<<<< HEAD
           fontSize: "clamp(1.75rem, 6vw, 3.5rem)",
           fontWeight: 800,
           letterSpacing: "-.04em",
           lineHeight: 1.1,
           overflowWrap: "break-word",
+=======
+          fontSize: "clamp(2rem, 5vw, 3.5rem)",
+          fontWeight: 800,
+          letterSpacing: "-.04em",
+          lineHeight: 1.1,
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
         }}
       >
         {title}

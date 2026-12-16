@@ -147,6 +147,7 @@
   }
 }
 
+<<<<<<< HEAD
 @media (max-width: 420px) {
   .uu-review-rating-row {
     flex-direction: column;
@@ -163,6 +164,8 @@
   }
 }
 
+=======
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
 @media (prefers-reduced-motion: reduce) {
   .uu-review-star-control > .uu-review-star-button {
     transition: none;

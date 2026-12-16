@@ -86,6 +86,7 @@ export default function Review({ user: accessUser }) {
         <Flowchart />
 
         {!canWrite && (
+<<<<<<< HEAD
           <div className="uu-container review-container">
             <section
               className="uu-review-access-note"
@@ -106,6 +107,26 @@ export default function Review({ user: accessUser }) {
               </p>
             </section>
           </div>
+=======
+          <section
+            className="uu-review-access-note"
+            role="status"
+            style={{
+              margin: "24px 0",
+              padding: "20px 22px",
+              border: "1px solid var(--uu-border, rgba(255,255,255,.16))",
+              borderRadius: "var(--uu-radius-lg, 16px)",
+              background: "var(--uu-surface, rgba(255,255,255,.05))",
+              color: "var(--uu-text, inherit)",
+            }}
+          >
+            <h2 style={{ margin: "0 0 8px" }}>Read-only access</h2>
+            <p style={{ margin: 0, lineHeight: 1.65 }}>
+              You can read published reviews below. Only verified college
+              students can write and submit a review.
+            </p>
+          </section>
+>>>>>>> e2cd312f39e5b0146d2b22dff09645bd53889ec8
         )}
 
         {canWrite && (
